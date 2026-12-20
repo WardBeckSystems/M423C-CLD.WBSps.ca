@@ -39,6 +39,7 @@ impl Plugin for CldPlugin {
 pub fn plug() {
     wbs_plugin::register(&CldPlugin);
     wbs_plugin::path::provide(hop);
+    wbs_plugin::shape::declare(&APP);
     wbs_plugin::params::declare(params());
     // It transmits when the MXL engine is up.
     wbs_plugin::spawn_named("cld-start", || {
@@ -112,5 +113,26 @@ mod tests {
         assert_ne!(taken, fed, "the hop must change when the source is taken");
         assert!(hop("wbs-other").is_none());
         set("", false);
+    }
+}
+
+/// The M423C, as it declares itself (plugin/src/shape.rs): its outputs `wbs-cld-<minutes>`.
+///
+/// Why: each application that makes MXL flows declares its name, model and domain (the SDP contract).
+static APP: wbs_plugin::shape::App = wbs_plugin::shape::App {
+    name: "CLD",
+    model: "M423C",
+    domain: wbs_plugin::shape::Domain::Analyzers,
+    flows: &["wbs-cld-"],
+};
+
+#[cfg(test)]
+mod shape_tests {
+    /// Its flows are known by its application.
+    #[test]
+    fn it_declares_itself() {
+        wbs_plugin::shape::declare(&super::APP);
+        let a = wbs_plugin::shape::app_of(&crate::out_flow_id(15)).expect("the 15-minute output");
+        assert_eq!((a.name, a.domain), ("CLD", wbs_plugin::shape::Domain::Analyzers));
     }
 }
