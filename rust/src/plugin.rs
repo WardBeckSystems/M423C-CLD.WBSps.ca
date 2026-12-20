@@ -79,16 +79,16 @@ pub fn params() -> Vec<wbs_plugin::params::Param> {
 mod tests {
     use super::*;
 
-    /// The path of an output follows the input and ENABLE (the SDP contract, host/tests/sdp_paths.rs): a source added
+    /// The path of an output follows the input and ENABLE (the SDP (Session Description Protocol) contract, host/tests/sdp_paths.rs): a source added
     /// shows as the input of the hop, ENABLE takes the idle mark off, and the source taken leaves the hop idle again.
-    /// Why: the SDP and NMOS print this path, so it must change as the state does.
+    /// Why: the SDP and NMOS (Networked Media Open Specifications) print this path, so it must change as the state does.
     #[test]
     fn the_path_follows_its_source() {
         use wbs_plugin::path::Input;
-        let set = |src: &str, enable: bool| {
-            let mut g = wbs_rackio::lock(crate::st());
-            g.src = src.to_string();
-            g.enable = enable;
+        let set = |source: &str, enable: bool| {
+            let mut current = wbs_rackio::lock(crate::state());
+            current.source = source.to_string();
+            current.enable = enable;
         };
         let flow = crate::out_flow_id(30);
         set("", false);
@@ -132,7 +132,7 @@ mod shape_tests {
     #[test]
     fn it_declares_itself() {
         wbs_plugin::shape::declare(&super::APP);
-        let a = wbs_plugin::shape::app_of(&crate::out_flow_id(15)).expect("the 15-minute output");
-        assert_eq!((a.name, a.domain), ("CLD", wbs_plugin::shape::Domain::Analyzers));
+        let app = wbs_plugin::shape::app_of(&crate::out_flow_id(15)).expect("the 15-minute output");
+        assert_eq!((app.name, app.domain), ("CLD", wbs_plugin::shape::Domain::Analyzers));
     }
 }
