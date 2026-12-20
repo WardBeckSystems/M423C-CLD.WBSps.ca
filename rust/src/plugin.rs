@@ -73,3 +73,44 @@ pub fn params() -> Vec<wbs_plugin::params::Param> {
         Param::text(M, "cld/src", "M423C · INPUT").read(A, "/src").write(A, r#"{"src": $v}"#).on_air(),
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The path of an output follows the input and ENABLE (the SDP contract, host/tests/sdp_paths.rs): a source added
+    /// shows as the input of the hop, ENABLE takes the idle mark off, and the source taken leaves the hop idle again.
+    /// Why: the SDP and NMOS print this path, so it must change as the state does.
+    #[test]
+    fn the_path_follows_its_source() {
+        use wbs_plugin::path::Input;
+        let set = |src: &str, enable: bool| {
+            let mut g = wbs_rackio::lock(crate::st());
+            g.src = src.to_string();
+            g.enable = enable;
+        };
+        let flow = crate::out_flow_id(30);
+        set("", false);
+        let empty = hop(&flow).expect("the CLD makes wbs-cld-30");
+        assert!(empty.inputs.is_empty() && empty.idle, "no input: idle, no input ({empty:?})");
+        assert!(empty.steps[0].contains("ENABLE off"));
+
+        set("wbs-test-in", true);
+        let fed = hop(&flow).unwrap();
+        assert_eq!(fed.inputs, vec![Input::Flow("wbs-test-in".into())]);
+        assert!(!fed.idle);
+        assert_eq!(fed.steps[0], "M423C: 30 minutes late");
+        assert_ne!(fed, empty, "the hop must change when a source is added");
+
+        set("wbs-test-in", false);
+        let off = hop(&flow).unwrap();
+        assert!(off.idle && off.steps[0].contains("ENABLE off"), "ENABLE off: idle ({off:?})");
+
+        set("", true);
+        let taken = hop(&flow).unwrap();
+        assert!(taken.inputs.is_empty() && taken.idle, "the source taken: idle again ({taken:?})");
+        assert_ne!(taken, fed, "the hop must change when the source is taken");
+        assert!(hop("wbs-other").is_none());
+        set("", false);
+    }
+}
