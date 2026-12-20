@@ -22,7 +22,7 @@ export interface Cld {
   src_label: string;
   /** The width of the input and the outputs. */
   channels: number;
-  /** The sample rate of the input, Hz (0 before an input). */
+  /** The sample rate of the input, hertz (0 before an input). */
   rate: number;
   /** Seconds of audio in the line (up to `max_s`). */
   filled_s: number;
@@ -36,13 +36,13 @@ export interface Cld {
   error: string;
 }
 
-/** One output of the CLD. Why: the four output lamps and meters of the face draw from it. */
+/** One output of the CLD (Crazy Long Delay). Why: the four output lamps and meters of the face draw from it. */
 export interface CldTap {
   /** The delay, minutes (15, 30, 60, 120). */
   min: number;
-  /** The MXL flow of the output (wbs-cld-<min>). */
+  /** The MXL (Media eXchange Layer) flow of the output (`wbs-cld-<min>`, `min` in minutes). */
   flow: string;
-  /** The name of the output (M423C <min> MIN). */
+  /** The name of the output (`M423C <min> MIN`). */
   label: string;
   /** The delay has gone by after ENABLE: the output plays. */
   live: boolean;
@@ -64,6 +64,6 @@ export interface Ring {
 export interface CldPost {
   /** ENABLE on or off. On: the line starts empty. */
   enable?: boolean;
-  /** The MXL flow of the input ("" for none). */
+  /** The MXL (Media eXchange Layer) flow of the input ("" for none). */
   src?: string;
 }

@@ -1,8 +1,8 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! The typed POST /api/cld body and its parse (XTM.WBSps.ca#22: one typed state schema for the faces and the crates).
 //!
-//! Why: the face (web/cld.ts `set`) sends this body. Its JSON Schema (`schema/cld-post.schema.json`, written by the
-//! test `post_schema_is_current`) gives the face its TypeScript type (XTM tools/gen-types.mjs → web/api-types.ts), so
+//! Why: the face (web/cld.ts `set`) sends this body. Its JSON (JavaScript Object Notation) Schema (`schema/cld-post.schema.json`, written by the
+//! test `post_schema_is_current`) gives the face its TypeScript type (XTM (Ward-Beck XTM console) tools/gen-types.mjs → web/api-types.ts), so
 //! a key renamed here fails `npx tsc --noEmit` in the XTM.
 //!
 //! `parse` reads a body as `post` read it before (`enable` a JSON true / false, `src` a string), with the same error
@@ -19,22 +19,23 @@ pub struct CldPost {
     /// ENABLE on or off. On: the line starts empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub enable: Option<bool>,
-    /// The MXL flow of the input ("" for none).
+    /// The MXL (Media eXchange Layer) flow of the input ("" for none).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub src: Option<String>,
+    #[serde(rename = "src")]
+    pub source: Option<String>,
 }
 
 /// Reads a POST /api/cld body, whole, before anything changes.
 ///
-/// Why: `post` applies only the typed body, so a bad key leaves the CLD as it was.
-pub fn parse(d: &Map<String, Value>) -> Result<CldPost, String> {
-    let enable = match d.get("enable") {
+/// Why: `post` applies only the typed body, so a bad key leaves the CLD (Crazy Long Delay) as it was.
+pub fn parse(body_fields: &Map<String, Value>) -> Result<CldPost, String> {
+    let enable = match body_fields.get("enable") {
         None => None,
-        Some(v) => Some(v.as_bool().ok_or("enable must be true or false")?),
+        Some(value) => Some(value.as_bool().ok_or("enable must be true or false")?),
     };
-    let src = match d.get("src") {
+    let source = match body_fields.get("src") {
         None => None,
-        Some(v) => Some(v.as_str().ok_or("src must be a flow id")?.to_string()),
+        Some(value) => Some(value.as_str().ok_or("src must be a flow id")?.to_string()),
     };
-    Ok(CldPost { enable, src })
+    Ok(CldPost { enable, source })
 }

@@ -41,7 +41,7 @@
       "minimum": 0.0
     },
     "rate": {
-      "description": "The sample rate of the input, Hz (0 before an input).",
+      "description": "The sample rate of the input, hertz (0 before an input).",
       "type": "integer",
       "format": "uint32",
       "minimum": 0.0
@@ -81,7 +81,7 @@
   },
   "definitions": {
     "CldTap": {
-      "description": "One output of the CLD. Why: the four output lamps and meters of the face draw from it.",
+      "description": "One output of the CLD (Crazy Long Delay). Why: the four output lamps and meters of the face draw from it.",
       "type": "object",
       "required": [
         "dbfs",
@@ -99,11 +99,11 @@
           "minimum": 0.0
         },
         "flow": {
-          "description": "The MXL flow of the output (wbs-cld-<min>).",
+          "description": "The MXL (Media eXchange Layer) flow of the output (`wbs-cld-<min>`, `min` in minutes).",
           "type": "string"
         },
         "label": {
-          "description": "The name of the output (M423C <min> MIN).",
+          "description": "The name of the output (`M423C <min> MIN`).",
           "type": "string"
         },
         "live": {

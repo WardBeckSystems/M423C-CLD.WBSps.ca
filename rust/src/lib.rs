@@ -1,10 +1,10 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The M423C (CLD), the Crazy Long Delay (the EFFECTS → CLD rack of the XTM).
+//! The M423C (CLD (Crazy Long Delay)), the Crazy Long Delay (the EFFECTS → CLD rack of the XTM (Ward-Beck XTM console)).
 //!
 //! The user request (user, 2026-12-11): "a new module called a CLD … the Crazy long delay. This device takes in 1
 //! signal and has 4 outputs 15 30 60 and 120 minutes delay outputs", "with an enable".
 //!
-//! One MXL receiver in, four MXL transmitters out (wbs-cld-15, -30, -60, -120). Each output is the input, that many
+//! One MXL (Media eXchange Layer) receiver in, four MXL transmitters out (wbs-cld-15, -30, -60, -120). Each output is the input, that many
 //! minutes late. As each routing point here, it is N channels: the outputs are as wide as the input
 //! (1 … MAX_CHANNELS).
 //!
@@ -19,12 +19,12 @@
 //! ENABLE comes on, and it stays. Its contents are not kept after a restart of the TAP (the line starts empty).
 //!
 //! ```text
-//! GET  /api/cld                    the CLD: input, enable, how full the line is, each output
-//! POST /api/cld {enable?, src?}    src: an MXL flow id ("" nothing). Kept in cld.json beside the log.
+//! GET  /api/cld                     the CLD: input, enable, how full the line is, each output
+//! POST /api/cld `{enable?, src?}`  ENABLE, and the source (an MXL flow id, "" for none). Kept in cld.json beside the log.
 //! ```
 //!
 //! Files: this file holds the state and the flow ids. ring.rs is the delay line on disk. line_clock.rs is its
-//! clock. worker.rs is the audio thread. api.rs answers /api/cld. types.rs and body.rs are the typed reply and POST body (their JSON Schemas in
+//! clock. worker.rs is the audio thread. api.rs answers /api/cld. types.rs and body.rs are the typed reply and POST body (their JSON (JavaScript Object Notation) Schemas in
 //! schema/ give the XTM face its types, XTM.WBSps.ca#22). store.rs keeps cld.json. plugin.rs plugs it all into the
 //! Tap.
 
@@ -48,15 +48,15 @@ use wbs_mxl::MxlFlow;
 use wbs_rackio::lock;
 
 /// The delays of the four outputs, minutes.
-pub const TAPS_MIN: [u32; 4] = [15, 30, 60, 120];
+pub const TAP_DELAYS_MINUTES: [u32; 4] = [15, 30, 60, 120];
 
-/// Gives the flow id of the output with delay `min`: `wbs-cld-<min>`. Why: the worker, the API and the path must agree.
-pub fn out_flow_id(min: u32) -> String {
-    format!("wbs-cld-{min}")
+/// Gives the flow id of the output with delay `min`: `wbs-cld-<min>`. Why: the worker, the API (Application Programming Interface) and the path must agree.
+pub fn out_flow_id(minutes: u32) -> String {
+    format!("wbs-cld-{minutes}")
 }
 /// Gives the label of the output with delay `min`: "M423C <min> MIN".
-fn out_label(min: u32) -> String {
-    format!("M423C {min} MIN")
+fn out_label(minutes: u32) -> String {
+    format!("M423C {minutes} MIN")
 }
 
 /// The state of the CLD: the source, ENABLE, the format, the write head, the outputs, the peaks, the error and the
@@ -65,8 +65,8 @@ fn out_label(min: u32) -> String {
 /// Why: the API and the worker share this one state under one lock.
 #[derive(Default)]
 struct Cld {
-    src: String,
-    src_label: String,
+    source: String,
+    source_label: String,
     enable: bool,
     channels: usize,
     rate: u32,
@@ -74,7 +74,7 @@ struct Cld {
     written: u64,
     /// Where the line is on the media clock (line_clock.rs).
     clock: line_clock::LineClock,
-    outs: Vec<Arc<MxlFlow>>,
+    outputs: Vec<Arc<MxlFlow>>,
     in_peak: Vec<f32>,
     out_peak: [Vec<f32>; 4],
     error: String,
@@ -82,9 +82,9 @@ struct Cld {
 }
 
 /// Gives the state of the CLD.
-fn st() -> &'static Mutex<Cld> {
-    static S: OnceLock<Mutex<Cld>> = OnceLock::new();
-    S.get_or_init(|| Mutex::new(Cld::default()))
+fn state() -> &'static Mutex<Cld> {
+    static STATE: OnceLock<Mutex<Cld>> = OnceLock::new();
+    STATE.get_or_init(|| Mutex::new(Cld::default()))
 }
 
 /// Brings back the CLD as it was saved, and starts it transmitting.
@@ -92,10 +92,10 @@ fn st() -> &'static Mutex<Cld> {
 /// Why: its four outputs must always be there for the router and the receivers.
 pub fn start() {
     if let Ok(text) = std::fs::read_to_string(store::file()) {
-        if let Ok(v) = serde_json::from_str::<Value>(&text) {
-            let mut g = lock(st());
-            g.src = v.get("src").and_then(Value::as_str).unwrap_or_default().to_string();
-            g.enable = v.get("enable").and_then(Value::as_bool).unwrap_or(false);
+        if let Ok(saved) = serde_json::from_str::<Value>(&text) {
+            let mut current = lock(state());
+            current.source = saved.get("src").and_then(Value::as_str).unwrap_or_default().to_string();
+            current.enable = saved.get("enable").and_then(Value::as_bool).unwrap_or(false);
         }
     }
     worker::run();

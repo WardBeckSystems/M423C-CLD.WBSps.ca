@@ -10,7 +10,7 @@
 use std::time::Instant;
 use wbs_rackio::MAX_BLOCK;
 
-/// An input with no new frames for this long is no input (75 ms at 48 kHz). Why: less than one block, so the silence for
+/// An input with no new frames for this long is no input (75 milliseconds at 48 kHz). Why: less than one block, so the silence for
 /// this time is one block, and the outputs have no gap.
 const STILL: u64 = MAX_BLOCK as u64 * 3 / 4;
 
@@ -20,9 +20,9 @@ pub(crate) enum Pass {
     /// Nothing is due. Look again soon.
     Wait,
     /// `n` frames of silence go into the line. `more`: the line is still behind the clock after them.
-    Silence { n: usize, more: bool },
+    Silence { frame_count: usize, more: bool },
     /// Let `skip` frames of the input go (their time has silence already), then `n` frames go into the line.
-    Input { skip: usize, n: usize },
+    Input { skip: usize, frame_count: usize },
 }
 
 /// The place of the line on the media clock.
@@ -42,7 +42,7 @@ impl LineClock {
     /// Why: the media clock can be set (a step). No audio time goes by in a step, so the line moves with it.
     pub(crate) fn look(&mut self, now: u64, at: Instant, rate: u32) {
         if self.next == 0 {
-            self.next = now.saturating_sub(rate as u64 / 200); // The first pass gives 5 ms.
+            self.next = now.saturating_sub(rate as u64 / 200); // The first pass gives 5 milliseconds.
             self.quiet = true;
         }
         if let Some((n0, at0)) = self.seen {
@@ -61,42 +61,42 @@ impl LineClock {
 
     /// Gives what to do at `now`. `avail`: the new frames of the input, the last of them at `now` (None: no input).
     ///
-    /// Why: while the input runs, its blocks follow each other (a block may come up to 50 ms early or late). After
+    /// Why: while the input runs, its blocks follow each other (a block may come up to 50 milliseconds early or late). After
     /// silence, and when a block is further off, it goes to its time: silence fills a gap, and frames whose time is
     /// gone are let go. An input that stands still (`STILL`) is no input.
     pub(crate) fn pass(&self, now: u64, avail: Option<usize>, rate: u32) -> Pass {
         let due = self.behind(now);
         let fill = |gap: u64| match gap.min(MAX_BLOCK as u64) as usize {
             0 => Pass::Wait,
-            n => Pass::Silence { n, more: gap > n as u64 },
+            frame_count => Pass::Silence { frame_count, more: gap > frame_count as u64 },
         };
         match avail {
             None => fill(due),
             Some(0) if self.quiet || due >= STILL => fill(due),
             Some(0) => Pass::Wait,
-            Some(a) => {
-                let start = now.saturating_sub(a as u64);
+            Some(available) => {
+                let start = now.saturating_sub(available as u64);
                 let slack = if self.quiet { 0 } else { rate as u64 / 20 };
                 if start > self.next + slack {
                     fill(start - self.next)
                 } else if self.next > start + slack {
-                    let skip = (self.next - start).min(a as u64) as usize;
-                    Pass::Input { skip, n: a - skip }
+                    let skip = (self.next - start).min(available as u64) as usize;
+                    Pass::Input { skip, frame_count: available - skip }
                 } else {
-                    Pass::Input { skip: 0, n: a }
+                    Pass::Input { skip: 0, frame_count: available }
                 }
             }
         }
     }
 
     /// Moves the line past the frames that went into it. Why: the worker calls it after each pass that is not Wait.
-    pub(crate) fn done(&mut self, p: &Pass) {
-        let (n, quiet) = match *p {
+    pub(crate) fn done(&mut self, pass: &Pass) {
+        let (frame_count, quiet) = match *pass {
             Pass::Wait => return,
-            Pass::Silence { n, .. } => (n, true),
-            Pass::Input { n, .. } => (n, false),
+            Pass::Silence { frame_count, .. } => (frame_count, true),
+            Pass::Input { frame_count, .. } => (frame_count, false),
         };
-        self.next += n as u64;
+        self.next += frame_count as u64;
         self.quiet = quiet;
     }
 
@@ -114,50 +114,50 @@ mod tests {
 
     const T0: u64 = 86_000_000_000_000;
 
-    /// Runs the line for `secs` in passes of 2 … 5 ms. `input(t)`: true while the source is there and writes; it
+    /// Runs the line for `secs` in passes of 2 … 5 milliseconds. `input(t)`: true while the source is there and writes; it
     /// writes `chunk` frames at a time. `gone`: a source that stops is no flow any more (else its head stands still).
     /// Gives the line: the media-clock sample (from T0) of each input frame, -1 for silence; and the last `now`.
-    fn run(rate: u32, secs: u64, chunk: u64, gone: bool, input: impl Fn(Duration) -> bool) -> (Vec<i64>, u64) {
-        let (mut c, at0) = (LineClock::default(), Instant::now());
-        let (mut line, mut t, mut now) = (Vec::new(), Duration::ZERO, 0);
+    fn run(rate: u32, seconds: u64, chunk: u64, gone: bool, input: impl Fn(Duration) -> bool) -> (Vec<i64>, u64) {
+        let (mut clock, at0) = (LineClock::default(), Instant::now());
+        let (mut line, mut elapsed, mut now) = (Vec::new(), Duration::ZERO, 0);
         // The source: its head (a media-clock sample), and the worker's place in it (None: not open).
         let (mut head, mut cursor) = (0u64, None::<u64>);
-        for k in 0u32.. {
-            now = (t.as_nanos() * rate as u128 / 1_000_000_000) as u64;
-            c.look(T0 + now, at0 + t, rate);
-            let on = input(t);
+        for pass_index in 0u32.. {
+            now = (elapsed.as_nanos() * rate as u128 / 1_000_000_000) as u64;
+            clock.look(T0 + now, at0 + elapsed, rate);
+            let on = input(elapsed);
             if on {
                 head = now / chunk * chunk;
             }
             let there = on || !gone;
             cursor = if there { cursor.or(Some(head)) } else { None };
-            let avail = cursor.map(|p| {
-                let p = p.max(head.saturating_sub(MAX_BLOCK as u64)); // A late reader skips, as the worker does.
-                cursor = Some(p);
-                (head - p) as usize
+            let avail = cursor.map(|position| {
+                let position = position.max(head.saturating_sub(MAX_BLOCK as u64)); // A late reader skips, as the worker does.
+                cursor = Some(position);
+                (head - position) as usize
             });
-            let p = c.pass(T0 + now, avail, rate);
-            match p {
-                Pass::Silence { n, .. } => line.extend(std::iter::repeat_n(-1, n)),
-                Pass::Input { skip, n } => {
+            let pass = clock.pass(T0 + now, avail, rate);
+            match pass {
+                Pass::Silence { frame_count, .. } => line.extend(std::iter::repeat_n(-1, frame_count)),
+                Pass::Input { skip, frame_count } => {
                     let from = cursor.unwrap() + skip as u64;
-                    line.extend((from..from + n as u64).map(|s| s as i64));
-                    cursor = Some(from + n as u64);
+                    line.extend((from..from + frame_count as u64).map(|sample| sample as i64));
+                    cursor = Some(from + frame_count as u64);
                 }
                 Pass::Wait => {}
             }
-            c.done(&p);
-            if t > Duration::from_secs(secs) && !matches!(p, Pass::Silence { more: true, .. }) {
+            clock.done(&pass);
+            if elapsed > Duration::from_secs(seconds) && !matches!(pass, Pass::Silence { more: true, .. }) {
                 break;
             }
-            if !matches!(p, Pass::Silence { more: true, .. }) {
-                t += Duration::from_nanos(2_061_337 + (k as u64 % 4) * 1_000_003);
+            if !matches!(pass, Pass::Silence { more: true, .. }) {
+                elapsed += Duration::from_nanos(2_061_337 + (pass_index as u64 % 4) * 1_000_003);
             }
         }
         (line, now)
     }
 
-    /// Why: on the live Tap, the idle CLD counted about 13,500 underruns a day (2026-12-17).
+    /// Why: on the live Tap, the idle CLD (Crazy Long Delay) counted about 13,500 underruns a day (2026-12-17).
     #[test]
     fn silence_keeps_the_pace_of_the_clock() {
         for rate in [44_100, 48_000, 96_000] {
@@ -171,26 +171,26 @@ mod tests {
     #[test]
     fn the_delay_is_exact_over_each_change_of_the_input() {
         for (rate, gone) in [(48_000, true), (48_000, false), (44_100, true), (44_100, false)] {
-            let (line, now) = run(rate, 60, 1, gone, |t| (t.as_millis() / 1700) % 2 == 1);
-            let first = rate as i64 / 200; // The line starts 5 ms before T0.
-            let heard = line.iter().enumerate().filter(|(_, s)| **s >= 0).map(|(k, s)| (k as i64 - first, *s)).collect::<Vec<_>>();
+            let (line, now) = run(rate, 60, 1, gone, |elapsed| (elapsed.as_millis() / 1700) % 2 == 1);
+            let first = rate as i64 / 200; // The line starts 5 milliseconds before T0.
+            let heard = line.iter().enumerate().filter(|(_, sample)| **sample >= 0).map(|(frame_index, sample)| (frame_index as i64 - first, *sample)).collect::<Vec<_>>();
             assert!(heard.len() > 28 * rate as usize, "{rate} Hz: {} frames of the input", heard.len());
-            for (k, s) in heard {
-                assert_eq!(k, s, "{rate} Hz, gone {gone}, at {:.3} s", s as f64 / rate as f64);
+            for (frame_index, sample) in heard {
+                assert_eq!(frame_index, sample, "{rate} Hz, gone {gone}, at {:.3} s", sample as f64 / rate as f64);
             }
             assert!(line.len() as u64 >= now, "the line is behind the clock");
         }
     }
 
-    /// A source that writes 40 ms at a time (a browser): no frame is lost while it runs, and the place of its frames
+    /// A source that writes 40 milliseconds at a time (a browser): no frame is lost while it runs, and the place of its frames
     /// stays within its block over the changes.
     #[test]
     fn a_source_with_big_blocks_runs_on_without_a_gap() {
-        let (line, _) = run(48_000, 60, 1920, false, |t| t.as_secs() % 20 < 15);
-        let jumps = line.windows(2).filter(|w| w[0] >= 0 && w[1] >= 0 && w[1] != w[0] + 1).count();
+        let (line, _) = run(48_000, 60, 1920, false, |elapsed| elapsed.as_secs() % 20 < 15);
+        let jumps = line.windows(2).filter(|pair| pair[0] >= 0 && pair[1] >= 0 && pair[1] != pair[0] + 1).count();
         assert_eq!(jumps, 0);
-        assert!(line.iter().enumerate().filter(|(_, s)| **s >= 0).all(|(k, s)| (k as i64 - 240 - s).abs() <= 1920 + 480));
-        let runs = line.windows(2).filter(|w| w[0] < 0 && w[1] >= 0).count();
+        assert!(line.iter().enumerate().filter(|(_, sample)| **sample >= 0).all(|(frame_index, sample)| (frame_index as i64 - 240 - sample).abs() <= 1920 + 480));
+        let runs = line.windows(2).filter(|pair| pair[0] < 0 && pair[1] >= 0).count();
         assert_eq!(runs, 4, "one start for each time that the source came on");
     }
 
@@ -198,12 +198,12 @@ mod tests {
     #[test]
     fn a_step_of_the_clock_is_no_audio() {
         for step in [3600i64 * 48_000, -3600 * 48_000] {
-            let (mut c, at) = (LineClock::default(), Instant::now());
-            c.look(T0, at, 48_000);
-            c.done(&c.pass(T0, None, 48_000));
+            let (mut clock, at) = (LineClock::default(), Instant::now());
+            clock.look(T0, at, 48_000);
+            clock.done(&clock.pass(T0, None, 48_000));
             let now = T0.saturating_add_signed(step) + 240;
-            c.look(now, at + Duration::from_millis(5), 48_000);
-            assert_eq!(c.pass(now, None, 48_000), Pass::Silence { n: 240, more: false });
+            clock.look(now, at + Duration::from_millis(5), 48_000);
+            assert_eq!(clock.pass(now, None, 48_000), Pass::Silence { frame_count: 240, more: false });
         }
     }
 }
