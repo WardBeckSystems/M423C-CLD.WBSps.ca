@@ -148,15 +148,15 @@ Crate [`wbs-cld`](https://github.com/WardBeckSystems/M423C-CLD.WBSps.ca/tree/mai
 |---|---|
 | `fn status() -> Value` | Gives the state for GET /api/cld: the input, ENABLE, how full the line is, each output and the file of the line. |
 | `fn devices() -> Vec<wbs_plugin::Device>` | Gives the CLD as a device (GET /api/plugins): one input, four outputs. |
-| `fn post(d: &Map<String, Value>) -> Result<Value, String>` | Does one POST /api/cld (ENABLE, the source). |
+| `fn post(body_fields: &Map<String, Value>) -> Result<Value, String>` | Does one POST /api/cld (ENABLE, the source). |
 | `struct CldPost` (`body`) | The POST /api/cld body: ENABLE and / or the input. |
-| `fn parse(d: &Map<String, Value>) -> Result<CldPost, String>` (`body`) | Reads a POST /api/cld body, whole, before anything changes. |
+| `fn parse(body_fields: &Map<String, Value>) -> Result<CldPost, String>` (`body`) | Reads a POST /api/cld body, whole, before anything changes. |
 | `fn plug()` | Plugs the CLD into the host, and starts it 3 s later. |
-| `struct CldTap` (`types`) | One output of the CLD. |
+| `struct CldTap` (`types`) | One output of the CLD (Crazy Long Delay). |
 | `struct Ring` (`types`) | The delay line on disk. |
 | `struct Cld` (`types`) | The GET /api/cld reply: the input, ENABLE, how full the line is, each output and the file of the line. |
-| `const TAPS_MIN: [u32; 4] = [15, 30, 60, 120]` | The delays of the four outputs, minutes. |
-| `fn out_flow_id(min: u32) -> String` | Gives the flow id of the output with delay `min`: `wbs-cld-<min>`. |
+| `const TAP_DELAYS_MINUTES: [u32; 4] = [15, 30, 60, 120]` | The delays of the four outputs, minutes. |
+| `fn out_flow_id(minutes: u32) -> String` | Gives the flow id of the output with delay `min`: `wbs-cld-<min>`. |
 | `fn start()` | Brings back the CLD as it was saved, and starts it transmitting. |
 
 ### Face
@@ -186,17 +186,17 @@ wbs-cld = { path = "../../CLD.WBSps.ca/rust" }
 The example [rust/examples/use_it.rs](rust/examples/use_it.rs):
 
 ```rust
-//! Checks a change for the CLD, as POST /api/cld does, and lists its four outputs.
+//! Checks a change for the CLD (Crazy Long Delay), as POST /api/cld does, and lists its four outputs.
 use serde_json::json;
-use wbs_cld::{body::parse, out_flow_id, status, TAPS_MIN};
+use wbs_cld::{body::parse, out_flow_id, status, TAP_DELAYS_MINUTES};
 
 fn main() {
     let body = json!({"src": "wbs-flow-master-1", "enable": true});
     let change = parse(body.as_object().unwrap()).expect("a good change");
     assert_eq!(change.enable, Some(true));
     // In the Tap, `wbs_cld::post` makes the change and `wbs_cld::plug` starts the delay.
-    for (min, tap) in TAPS_MIN.iter().zip(status()["taps"].as_array().unwrap()) {
-        assert_eq!(tap["flow"], out_flow_id(*min));
+    for (minutes, tap) in TAP_DELAYS_MINUTES.iter().zip(status()["taps"].as_array().unwrap()) {
+        assert_eq!(tap["flow"], out_flow_id(*minutes));
         println!("{} on {}: starts in {} s", tap["label"], tap["flow"], tap["starts_in_s"]);
     }
 }
@@ -222,7 +222,7 @@ npm install && npx vite
 - **As a face**: the XTM mounts this repo as `CLD.WBSps.ca/`. The face imports the parts that it shares (the module shell, the dot screens) from the `src/` of the XTM, so it runs inside the XTM or a page with that folder. The XTM uses it so (`src/app.ts`):
 
   ```ts
-  mountLazy(cldStageEl, () => import('../CLD.WBSps.ca/web'), (m, el) => new m.CldView(el).build());
+  mountLazy(cldStageElement, () => import('../CLD.WBSps.ca/web'), (loaded, element) => new loaded.CldView(element).build());
   ```
 - **Licence**: Apache 2.0 ([LICENSE](LICENSE), [NOTICE](NOTICE)). Keep the notices. Ward-Beck Systems is a trademark; the licence does not cover the name.
 <!-- /made:reuse -->
@@ -272,6 +272,35 @@ node tools/module-test.mjs CLD.WBSps.ca
 
 The XTM mounts this repo as `CLD.WBSps.ca/` (for `web/`). The Audio Tap mounts it as `modules/CLD.WBSps.ca/` and
 builds `rust/` in its workspace.
+
+## MIDI 2.0
+
+The files [midi/README.md](midi/README.md) and [midi/profile.json](midi/profile.json) give the MIDI (Musical Instrument Digital Interface) 2.0 profile. The status is draft. The manufacturer identifier 7D is for development only. A tool writes these files. Do not edit them.
+
+On Linux, the MIDI module of the Audio Tap makes the MIDI 2.0 devices. `GET /api/midi2` lists them. The CLD is in the bucket EFFECTS, with the parameters `cld/enable` and `cld/src`. This is not tested with a
+MIDI 2.0 controller.
+
+## Install and deploy
+
+The face is part of the XTM. The plugin `rust/` is part of the Audio Tap.
+
+1. [Install the Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap#-quick-start). The release contains the plugin.
+2. Open the XTM.
+
+To use a change of the source, do these steps:
+
+1. Put the commit of this repository in the `modules/CLD.WBSps.ca` submodule of the Audio Tap.
+2. In the Audio Tap, run `linux/run.sh` to build and start it. Run `linux/install.sh` to install it as a service.
+3. Put the same commit in the `CLD.WBSps.ca` submodule of the XTM. Then build the XTM:
+
+```sh
+git clone --recurse-submodules https://github.com/WardBeckSystems/XTM.WBSps.ca && cd XTM.WBSps.ca
+npm ci
+npm run dev      # a development page on this computer
+npm run build    # the site, in dist/
+```
+
+To publish the site, the maintainer runs `./deploy.sh` in the XTM. It needs the server credentials.
 
 ## Licence
 
