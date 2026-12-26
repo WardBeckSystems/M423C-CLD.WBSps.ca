@@ -21,10 +21,8 @@ import { dotName } from '../../src/views/xtm/lib/dot-name';
 import { openDotMenu, dotMenuOpenFrom, closeDotMenu, type DotChoice } from '../../src/views/xtm/lib/dot-select';
 import { racks } from '../../src/audio/engine/racks';
 import { cld } from './cld';
+import { escapeMarkup } from '../../src/core/escape-markup';
 
-/** Escapes text for HTML (HyperText Markup Language). */
-const escapeHtml = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"]/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[character]!));
 /** Gives a time in seconds as a clock: 754 s → "12:34", 4000 s → "1:06:40". */
 const clock = (seconds: number): string => {
   const hours = Math.floor(seconds / 3600), minutes = Math.floor((seconds % 3600) / 60), wholeSeconds = Math.floor(seconds % 60);
@@ -44,19 +42,19 @@ function moduleHtml(): string {
   const outputs = state.taps.map((tap) => {
     const screenText = tap.live ? `${tap.min} MIN` : state.enable ? clock(tap.starts_in_s) : `${tap.min} MIN`;
     const why = !state.enable ? 'ENABLE is off: silence' : tap.live ? `live, ${tap.min} minutes late (${tap.flow})` : `starts in ${clock(tap.starts_in_s)} (${tap.flow})`;
-    return `<div class="cld-row" title="${escapeHtml(`${tap.label}: ${why}`)}"><i class="cld-lamp${tap.live ? ' lit' : ''}"></i>${dotName(screenText, 7, '', tap.live ? 'green' : 'red')}</div>`;
+    return `<div class="cld-row" title="${escapeMarkup(`${tap.label}: ${why}`)}"><i class="cld-lamp${tap.live ? ' lit' : ''}"></i>${dotName(screenText, 7, '', tap.live ? 'green' : 'red')}</div>`;
   }).join('');
   return `<section class="wbs-mod ir-mod cld-mod" data-rack-units="1" aria-label="M423C Crazy Long Delay">
     <div class="wbs-mod-top"><span>WBS</span><i class="wbs-screw"></i><span>M423C</span></div>
     <div class="wbs-mod-does">Crazy Long Delay</div>
     <div class="wbs-mod-grp${idle}" data-title="INPUT">
-      <span class="cld-src" data-cld-src role="button" tabindex="0" title="${escapeHtml(inTitle)}">${dotName(inName, 8, '', heard ? 'green' : 'red')}</span>
+      <span class="cld-src" data-cld-src role="button" tabindex="0" title="${escapeMarkup(inTitle)}">${dotName(inName, 8, '', heard ? 'green' : 'red')}</span>
     </div>
     <div class="wbs-mod-grp${idle}">
-      <button type="button" class="wbs-key cld-enable${state.enable ? ' active' : ''}" data-cld-enable aria-pressed="${state.enable}" title="${escapeHtml(state.enable ? 'The delay line runs: press to stop it (the outputs go silent, the line empties)' : 'Start the delay line: it fills from empty, each output comes live once it holds that long')}">ENABLE</button>
+      <button type="button" class="wbs-key cld-enable${state.enable ? ' active' : ''}" data-cld-enable aria-pressed="${state.enable}" title="${escapeMarkup(state.enable ? 'The delay line runs: press to stop it (the outputs go silent, the line empties)' : 'Start the delay line: it fills from empty, each output comes live once it holds that long')}">ENABLE</button>
     </div>
     <div class="wbs-mod-grp${idle}" data-title="FILL">
-      <div class="cld-fill" title="${escapeHtml(`the line holds ${clock(state.filled_s)} of ${clock(state.max_s)}`)}"><i style="height:${(fill * 100).toFixed(1)}%"></i>${MARKS}</div>
+      <div class="cld-fill" title="${escapeMarkup(`the line holds ${clock(state.filled_s)} of ${clock(state.max_s)}`)}"><i style="height:${(fill * 100).toFixed(1)}%"></i>${MARKS}</div>
     </div>
     <div class="wbs-mod-grp cld-outs${idle}" data-title="OUTPUTS">${outputs}</div>
   </section>`;
