@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, media_now, MxlFlow};
-use wbs_rackio::{lock, peaks, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
+use wbs_rackio::{lock, peaks_at_rate, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
 
 /// The worker that runs holds this. Why: the worker of a new source goes on in the same line, where the old one stopped.
 static WORKING: Mutex<()> = Mutex::new(());
@@ -195,10 +195,10 @@ fn worker(stop: &AtomicBool) {
         }
         {
             let mut current = lock(state());
-            peaks(&block, &mut current.in_peak);
+            peaks_at_rate(&block, &mut current.in_peak, rate);
             for (tap_index, tap_audio) in played.iter().enumerate() {
                 let samples: Vec<Vec<f32>> = tap_audio.iter().map(|channel| channel.iter().map(|sample| *sample as f32).collect()).collect();
-                peaks(&samples, &mut current.out_peak[tap_index]);
+                peaks_at_rate(&samples, &mut current.out_peak[tap_index], rate);
             }
         }
         for (flow, tap_audio) in outputs.iter().zip(played.iter()) {
