@@ -1,5 +1,48 @@
 # M423C-CLD.WBSps.ca: the M423C Crazy Long Delay (CLD)
 
+<!-- made:blocks -->
+## Block diagrams
+
+Solid lines: audio or data. Dotted lines: side chain or control. What each block does: [BLOCKS.md](BLOCKS.md).
+
+### M423C Crazy Long Delay
+
+```mermaid
+flowchart LR
+    M423C__input(["INPUT FLOW"])
+    M423C__clock[["LINE CLOCK"]]
+    M423C__meter_in>"INPUT PEAKS"]
+    M423C__enable{{"ENABLE"}}
+    M423C__line["DISK DELAY LINE"]
+    M423C__tap_15["TAP 15 MIN"]
+    M423C__tap_30["TAP 30 MIN"]
+    M423C__tap_60["TAP 60 MIN"]
+    M423C__tap_120["TAP 120 MIN"]
+    M423C__out_15(["WBS-CLD-15"])
+    M423C__out_30(["WBS-CLD-30"])
+    M423C__out_60(["WBS-CLD-60"])
+    M423C__out_120(["WBS-CLD-120"])
+    M423C__meter_out>"OUTPUT PEAKS"]
+    M423C__input --> M423C__enable
+    M423C__enable --> M423C__line
+    M423C__input --> M423C__meter_in
+    M423C__clock -.-> M423C__enable
+    M423C__line --> M423C__tap_15
+    M423C__tap_15 --> M423C__out_15
+    M423C__tap_15 --> M423C__meter_out
+    M423C__line --> M423C__tap_30
+    M423C__tap_30 --> M423C__out_30
+    M423C__tap_30 --> M423C__meter_out
+    M423C__line --> M423C__tap_60
+    M423C__tap_60 --> M423C__out_60
+    M423C__tap_60 --> M423C__meter_out
+    M423C__line --> M423C__tap_120
+    M423C__tap_120 --> M423C__out_120
+    M423C__tap_120 --> M423C__meter_out
+```
+
+<!-- /made:blocks -->
+
 <!-- made:top -->
 | Module | What it does | Live module | Archive document | Core code |
 |---|---|---|---|---|

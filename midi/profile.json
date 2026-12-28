@@ -30,7 +30,8 @@
       "resources": [
         "ResourceList",
         "DeviceInfo",
-        "State"
+        "State",
+        "X-Blocks"
       ],
       "parameters": [
         {
@@ -40,6 +41,178 @@
         {
           "path": "cld/src",
           "kind": "text"
+        }
+      ],
+      "blocks": [
+        {
+          "name": "M423C/input",
+          "label": "INPUT FLOW",
+          "role": "input",
+          "parameters": [
+            "cld/src"
+          ]
+        },
+        {
+          "name": "M423C/clock",
+          "label": "LINE CLOCK",
+          "role": "control",
+          "parameters": []
+        },
+        {
+          "name": "M423C/meter_in",
+          "label": "INPUT PEAKS",
+          "role": "meter",
+          "parameters": []
+        },
+        {
+          "name": "M423C/enable",
+          "label": "ENABLE",
+          "role": "switch",
+          "parameters": [
+            "cld/enable"
+          ]
+        },
+        {
+          "name": "M423C/line",
+          "label": "DISK DELAY LINE",
+          "role": "delay",
+          "parameters": []
+        },
+        {
+          "name": "M423C/tap_15",
+          "label": "TAP 15 MIN",
+          "role": "delay",
+          "parameters": []
+        },
+        {
+          "name": "M423C/tap_30",
+          "label": "TAP 30 MIN",
+          "role": "delay",
+          "parameters": []
+        },
+        {
+          "name": "M423C/tap_60",
+          "label": "TAP 60 MIN",
+          "role": "delay",
+          "parameters": []
+        },
+        {
+          "name": "M423C/tap_120",
+          "label": "TAP 120 MIN",
+          "role": "delay",
+          "parameters": []
+        },
+        {
+          "name": "M423C/out_15",
+          "label": "WBS-CLD-15",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M423C/out_30",
+          "label": "WBS-CLD-30",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M423C/out_60",
+          "label": "WBS-CLD-60",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M423C/out_120",
+          "label": "WBS-CLD-120",
+          "role": "output",
+          "parameters": []
+        },
+        {
+          "name": "M423C/meter_out",
+          "label": "OUTPUT PEAKS",
+          "role": "meter",
+          "parameters": []
+        }
+      ],
+      "connections": [
+        {
+          "source": "M423C/input",
+          "destination": "M423C/enable",
+          "control": false
+        },
+        {
+          "source": "M423C/enable",
+          "destination": "M423C/line",
+          "control": false
+        },
+        {
+          "source": "M423C/input",
+          "destination": "M423C/meter_in",
+          "control": false
+        },
+        {
+          "source": "M423C/clock",
+          "destination": "M423C/enable",
+          "control": true
+        },
+        {
+          "source": "M423C/line",
+          "destination": "M423C/tap_15",
+          "control": false
+        },
+        {
+          "source": "M423C/tap_15",
+          "destination": "M423C/out_15",
+          "control": false
+        },
+        {
+          "source": "M423C/tap_15",
+          "destination": "M423C/meter_out",
+          "control": false
+        },
+        {
+          "source": "M423C/line",
+          "destination": "M423C/tap_30",
+          "control": false
+        },
+        {
+          "source": "M423C/tap_30",
+          "destination": "M423C/out_30",
+          "control": false
+        },
+        {
+          "source": "M423C/tap_30",
+          "destination": "M423C/meter_out",
+          "control": false
+        },
+        {
+          "source": "M423C/line",
+          "destination": "M423C/tap_60",
+          "control": false
+        },
+        {
+          "source": "M423C/tap_60",
+          "destination": "M423C/out_60",
+          "control": false
+        },
+        {
+          "source": "M423C/tap_60",
+          "destination": "M423C/meter_out",
+          "control": false
+        },
+        {
+          "source": "M423C/line",
+          "destination": "M423C/tap_120",
+          "control": false
+        },
+        {
+          "source": "M423C/tap_120",
+          "destination": "M423C/out_120",
+          "control": false
+        },
+        {
+          "source": "M423C/tap_120",
+          "destination": "M423C/meter_out",
+          "control": false
         }
       ]
     }

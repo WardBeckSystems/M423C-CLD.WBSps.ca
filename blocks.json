@@ -1,0 +1,177 @@
+{
+  "format": 1,
+  "devices": [
+    {
+      "device": "M423C",
+      "title": "Crazy Long Delay",
+      "plugin": "cld",
+      "source": [
+        "rust/src/worker.rs",
+        "rust/src/line_clock.rs",
+        "rust/src/ring.rs",
+        "rust/src/api.rs",
+        "rust/src/plugin.rs",
+        "rust/src/lib.rs"
+      ],
+      "blocks": [
+        {
+          "id": "input",
+          "label": "INPUT FLOW",
+          "role": "input",
+          "does": "One MXL flow; outputs take its channel count and rate",
+          "parameters": [
+            "cld/src"
+          ]
+        },
+        {
+          "id": "clock",
+          "label": "LINE CLOCK",
+          "role": "control",
+          "does": "Keeps one frame per media clock frame; silence when the input is missing or stands still"
+        },
+        {
+          "id": "meter_in",
+          "label": "INPUT PEAKS",
+          "role": "meter",
+          "does": "Peaks per channel, dBFS"
+        },
+        {
+          "id": "enable",
+          "label": "ENABLE",
+          "role": "switch",
+          "does": "On: the input goes into the line, starting empty. Off: nothing written, outputs silent",
+          "parameters": [
+            "cld/enable"
+          ]
+        },
+        {
+          "id": "line",
+          "label": "DISK DELAY LINE",
+          "role": "delay",
+          "does": "Ring file cld.ring, 16 bit interleaved, 120 minutes + 1 s; samples clipped to +/-1"
+        },
+        {
+          "id": "tap_15",
+          "label": "TAP 15 MIN",
+          "role": "delay",
+          "does": "Reads 15 minutes back; silent until that long after ENABLE"
+        },
+        {
+          "id": "tap_30",
+          "label": "TAP 30 MIN",
+          "role": "delay",
+          "does": "Reads 30 minutes back"
+        },
+        {
+          "id": "tap_60",
+          "label": "TAP 60 MIN",
+          "role": "delay",
+          "does": "Reads 60 minutes back"
+        },
+        {
+          "id": "tap_120",
+          "label": "TAP 120 MIN",
+          "role": "delay",
+          "does": "Reads 120 minutes back"
+        },
+        {
+          "id": "out_15",
+          "label": "WBS-CLD-15",
+          "role": "output",
+          "does": "MXL flow wbs-cld-15"
+        },
+        {
+          "id": "out_30",
+          "label": "WBS-CLD-30",
+          "role": "output",
+          "does": "MXL flow wbs-cld-30"
+        },
+        {
+          "id": "out_60",
+          "label": "WBS-CLD-60",
+          "role": "output",
+          "does": "MXL flow wbs-cld-60"
+        },
+        {
+          "id": "out_120",
+          "label": "WBS-CLD-120",
+          "role": "output",
+          "does": "MXL flow wbs-cld-120"
+        },
+        {
+          "id": "meter_out",
+          "label": "OUTPUT PEAKS",
+          "role": "meter",
+          "does": "Peaks of each output, dBFS; FILL and LIVE state"
+        }
+      ],
+      "connections": [
+        [
+          "input",
+          "enable"
+        ],
+        [
+          "enable",
+          "line"
+        ],
+        [
+          "input",
+          "meter_in"
+        ],
+        [
+          "clock",
+          "enable",
+          "control"
+        ],
+        [
+          "line",
+          "tap_15"
+        ],
+        [
+          "tap_15",
+          "out_15"
+        ],
+        [
+          "tap_15",
+          "meter_out"
+        ],
+        [
+          "line",
+          "tap_30"
+        ],
+        [
+          "tap_30",
+          "out_30"
+        ],
+        [
+          "tap_30",
+          "meter_out"
+        ],
+        [
+          "line",
+          "tap_60"
+        ],
+        [
+          "tap_60",
+          "out_60"
+        ],
+        [
+          "tap_60",
+          "meter_out"
+        ],
+        [
+          "line",
+          "tap_120"
+        ],
+        [
+          "tap_120",
+          "out_120"
+        ],
+        [
+          "tap_120",
+          "meter_out"
+        ]
+      ]
+    }
+  ]
+}
