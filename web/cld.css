@@ -1,5 +1,5 @@
 /*! Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca). */
-/* The CLD rack (CLD.WBSps.ca/web/index.ts). Materials and ink from the theme tokens. */
+/* The CLD rack (SUB MODULE - CLD.WBSps.ca/web/index.ts). Materials and ink from the theme tokens. */
 .cld-mod { gap: 4px; }
 .cld-src { display: block; cursor: pointer; }
 .cld-src:is(:hover, :focus-visible) { outline: 1px solid rgba(255, 59, 47, 0.55); outline-offset: 1px; }
