@@ -87,6 +87,10 @@ fn state() -> &'static Mutex<Cld> {
     STATE.get_or_init(|| Mutex::new(Cld::default()))
 }
 
+/// Held by each test that changes the one state. Why: the tests run side by side.
+#[cfg(test)]
+static TEST_STATE: Mutex<()> = Mutex::new(());
+
 /// Brings back the CLD as it was saved, and starts it transmitting.
 ///
 /// Why: its four outputs must always be there for the router and the receivers.
