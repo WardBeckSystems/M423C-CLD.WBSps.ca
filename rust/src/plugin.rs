@@ -85,6 +85,7 @@ mod tests {
     #[test]
     fn the_path_follows_its_source() {
         use wbs_plugin::path::Input;
+        let _alone = wbs_rackio::lock(&crate::TEST_STATE);
         let set = |source: &str, enable: bool| {
             let mut current = wbs_rackio::lock(crate::state());
             current.source = source.to_string();
