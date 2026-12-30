@@ -1,7 +1,7 @@
 [package]
 name = "wbs-cld"
 description = "The CLD (the XTM's EFFECTS → CLD rack): the Crazy Long Delay, one input, outputs 15, 30, 60 and 120 minutes late"
-version = "26.12.22"
+version = "26.12.30"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
