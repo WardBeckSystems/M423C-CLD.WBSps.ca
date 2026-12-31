@@ -137,10 +137,7 @@ Hold the model number M423C for 0.6 s: the board opens.
 <!-- made:use -->
 Open the XTM at [#cld](https://xtm.wbsps.ca/#cld). The [Ward-Beck Audio Tap](https://github.com/WardBeckSystems/Ward-Beck-Audio-Tap) must run on the same computer.
 
-1. PICK the source at INPUT.
-2. PUSH ENABLE to start the delay.
-3. WATCH FILL rise as the line fills.
-4. WATCH 15 MIN turn green. That output plays.
+The steps of each job are in the [Manual](#manual).
 <!-- /made:use -->
 
 Use it to hear a program again 15 minutes to 2 hours later, for example for another time zone.
