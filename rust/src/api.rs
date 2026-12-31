@@ -60,7 +60,8 @@ pub fn devices() -> Vec<wbs_plugin::Device> {
         writes: TAP_DELAYS_MINUTES.iter().map(|minutes| out_flow_id(*minutes)).collect(),
         reads: (!current.source.is_empty()).then(|| current.source.clone()).into_iter().collect(),
         endpoints: vec!["/api/cld".into()],
-        extra: json!({"channels": current.channels, "rate": current.rate, "filled_s": filled.min(TAP_DELAYS_MINUTES[3] as f64 * 60.0).round(),
+        // `input_places`: one input place, listed also while nothing is connected (XTM (Ward-Beck XTM console) issue 260)
+        extra: json!({"input_places": 1, "channels": current.channels, "rate": current.rate, "filled_s": filled.min(TAP_DELAYS_MINUTES[3] as f64 * 60.0).round(),
             "live": TAP_DELAYS_MINUTES.iter().map(|minutes| current.enable && filled >= *minutes as f64 * 60.0).collect::<Vec<_>>()}),
     }]
 }
