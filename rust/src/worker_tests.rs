@@ -2,13 +2,15 @@
 //! The tests of worker.rs, in their own file so that both stay readable: passes of the worker with a media clock of the
 //! test, sample by sample.
 
-use super::Worker;
+use super::{CldClerk, Worker};
+use crate::line::{Keeper, Line};
 use crate::{out_flow_id, state, TAP_DELAYS_MINUTES, TEST_STATE};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, MxlFlow};
 use wbs_rackio::block_loop::BlockWorker;
+use wbs_rackio::opener::Opener;
 use wbs_rackio::{lock, Reader, RING_SECONDS};
 
 const RATE: u32 = 48_000;
@@ -49,6 +51,16 @@ fn heard(minutes: u32, frame_count: usize) -> Vec<f32> {
     Reader::open(&out_flow_id(minutes)).unwrap().read(0, frame_count).remove(0)
 }
 
+/// Lets the opener thread and the disk thread do what the worker asks for, while no time goes by.
+fn look(worker: &mut Worker, keeper: &mut Keeper) {
+    for _look in 0..3 {
+        worker.rewire();
+        worker.opener.desk().look(Instant::now(), &mut CldClerk);
+        keeper.look(Instant::now());
+    }
+    worker.rewire();
+}
+
 /// Silence goes into the line before the input has frames, then the input; once the 15 minutes have gone by, the first
 /// output plays both from the line (16-bit), and the other outputs are silent.
 #[test]
@@ -59,9 +71,9 @@ fn the_passes_write_the_line_and_play_it_fifteen_minutes_later() {
         let mut current = lock(state());
         (current.source, current.enable, current.written) = (source.flow_id.clone(), true, 0);
     }
-    let mut worker = Worker::new();
-    worker.time = time_of_the_test;
-    worker.rewire();
+    let (line, mut keeper) = Line::new();
+    let mut worker = Worker::new(time_of_the_test, line, Opener::new(1));
+    look(&mut worker, &mut keeper);
     let outputs = lock(state()).outputs.clone();
     assert_eq!(outputs.len(), TAP_DELAYS_MINUTES.len());
     for output in &outputs {
@@ -78,6 +90,7 @@ fn the_passes_write_the_line_and_play_it_fifteen_minutes_later() {
 
     // The line is 15 minutes full: the first output starts at the first frame of the line.
     lock(state()).written = 15 * 60 * RATE as u64;
+    look(&mut worker, &mut keeper);
     feed(&source, 720);
     assert_eq!(worker.pass(), Duration::from_millis(2));
 
