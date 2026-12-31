@@ -3,7 +3,7 @@
 //!
 //! Why a separate file: the plugin contract of the Tap (`wbs_plugin`) is one job. Used by: lib.rs (`plug`).
 
-use wbs_plugin::reply::loads_obj;
+use wbs_plugin::reply::loads_object;
 use wbs_plugin::{json_reply, Plugin, RouteResult};
 
 /// The CLD plugin. Why: the Tap host routes /api/cld to it.
@@ -29,7 +29,7 @@ impl Plugin for CldPlugin {
 
     /// Answers POST /api/cld.
     fn post(&self, path: &str, body: &str) -> Option<RouteResult> {
-        (path == "/api/cld").then(|| loads_obj(body).and_then(|body_fields| crate::post(&body_fields)).map(|reply| json_reply(&reply)))
+        (path == "/api/cld").then(|| loads_object(body).and_then(|body_fields| crate::post(&body_fields)).map(|reply| json_reply(&reply)))
     }
 }
 
@@ -65,13 +65,13 @@ fn hop(flow: &str) -> Option<wbs_plugin::path::Hop> {
 /// Gives the parameters of the CLD for the registry: cld/….
 ///
 /// Why: IS-07, IS-12, the API (Application Programming Interface) card and LOGIC read and set the CLD through these parameters.
-pub fn params() -> Vec<wbs_plugin::params::Param> {
-    use wbs_plugin::params::Param;
+pub fn params() -> Vec<wbs_plugin::params::Parameter> {
+    use wbs_plugin::params::Parameter;
     const MODULE_NAME: &str = "cld";
     const ROUTE: &str = "/api/cld";
     vec![
-        Param::boolean(MODULE_NAME, "cld/enable", "M423C · ENABLE").read(ROUTE, "/enable").write(ROUTE, r#"{"enable": $v}"#).on_air(),
-        Param::text(MODULE_NAME, "cld/src", "M423C · INPUT").read(ROUTE, "/src").write(ROUTE, r#"{"src": $v}"#).on_air(),
+        Parameter::boolean(MODULE_NAME, "cld/enable", "M423C · ENABLE").read(ROUTE, "/enable").write(ROUTE, r#"{"enable": $v}"#).on_air(),
+        Parameter::text(MODULE_NAME, "cld/src", "M423C · INPUT").read(ROUTE, "/src").write(ROUTE, r#"{"src": $v}"#).on_air(),
     ]
 }
 

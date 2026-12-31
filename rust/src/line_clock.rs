@@ -8,11 +8,11 @@
 //! Used by: worker.rs.
 
 use std::time::Instant;
-use wbs_rackio::MAX_BLOCK;
+use wbs_rackio::MAXIMUM_BLOCK;
 
 /// An input with no new frames for this long is no input (75 milliseconds at 48 kHz). Why: less than one block, so the silence for
 /// this time is one block, and the outputs have no gap.
-const STILL: u64 = MAX_BLOCK as u64 * 3 / 4;
+const STILL: u64 = MAXIMUM_BLOCK as u64 * 3 / 4;
 
 /// What the worker does in one pass.
 #[derive(Debug, PartialEq)]
@@ -66,7 +66,7 @@ impl LineClock {
     /// gone are let go. An input that stands still (`STILL`) is no input.
     pub(crate) fn pass(&self, now: u64, avail: Option<usize>, rate: u32) -> Pass {
         let due = self.behind(now);
-        let fill = |gap: u64| match gap.min(MAX_BLOCK as u64) as usize {
+        let fill = |gap: u64| match gap.min(MAXIMUM_BLOCK as u64) as usize {
             0 => Pass::Wait,
             frame_count => Pass::Silence { frame_count, more: gap > frame_count as u64 },
         };
@@ -132,7 +132,7 @@ mod tests {
             let there = on || !gone;
             cursor = if there { cursor.or(Some(head)) } else { None };
             let avail = cursor.map(|position| {
-                let position = position.max(head.saturating_sub(MAX_BLOCK as u64)); // A late reader skips, as the worker does.
+                let position = position.max(head.saturating_sub(MAXIMUM_BLOCK as u64)); // A late reader skips, as the worker does.
                 cursor = Some(position);
                 (head - position) as usize
             });

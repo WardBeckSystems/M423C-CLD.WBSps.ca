@@ -6,7 +6,7 @@
 //!
 //! One MXL (Media eXchange Layer) receiver in, four MXL transmitters out (wbs-cld-15, -30, -60, -120). Each output is the input, that many
 //! minutes late. As each routing point here, it is N channels: the outputs are as wide as the input
-//! (1 … MAX_CHANNELS).
+//! (1 … MAXIMUM_CHANNELS).
 //!
 //! ```text
 //!   ENABLE   On: the input goes into the delay line, and the outputs play it back when it comes due. Off: nothing

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wbs_mxl::{engine, media_now, MxlFlow};
 use wbs_rackio::block_loop::BlockWorker;
-use wbs_rackio::{lock, peaks_at_rate, Reader, MAX_BLOCK, MAX_CHANNELS, RING_S};
+use wbs_rackio::{lock, peaks_at_rate, Reader, MAXIMUM_BLOCK, MAXIMUM_CHANNELS, RING_SECONDS};
 
 /// The worker that runs holds this. Why: the worker of a new source goes on in the same line, where the old one stopped.
 static WORKING: Mutex<()> = Mutex::new(());
@@ -54,12 +54,12 @@ fn open_outputs(channel_count: usize, rate: u32) {
     let outputs: Vec<Arc<MxlFlow>> = TAP_DELAYS_MINUTES
         .iter()
         .map(|&minutes| {
-            let flow = Arc::new(MxlFlow::new(&mxl_engine.shm_base_dir(), &mxl_engine.domain_id(), &out_flow_id(minutes), &out_label(minutes), rate, channel_count, rate as usize * RING_S, 256, "rack"));
+            let flow = Arc::new(MxlFlow::new(&mxl_engine.shared_memory_base_folder(), &mxl_engine.domain_id(), &out_flow_id(minutes), &out_label(minutes), rate, channel_count, rate as usize * RING_SECONDS, 256, "rack"));
             wbs_mxl::register_flow(flow.clone());
             flow
         })
         .collect();
-    wbs_log::info("cld", &format!("writing wbs-cld-15 … -120 ({channel_count} ch, {rate} Hz)"));
+    wbs_log::information("cld", &format!("writing wbs-cld-15 … -120 ({channel_count} ch, {rate} Hz)"));
     let mut current = lock(state());
     current.outputs = outputs;
     // A new width or rate: the line starts empty.
@@ -128,8 +128,8 @@ impl Worker {
         }
         self.tries = Instant::now();
         match Reader::open(&self.source) {
-            Some(opened) if (1..=MAX_CHANNELS).contains(&opened.channels()) => self.follow_input(opened),
-            Some(opened) => lock(state()).error = format!("INPUT: {} channels (1 … {MAX_CHANNELS})", opened.channels()),
+            Some(opened) if (1..=MAXIMUM_CHANNELS).contains(&opened.channels()) => self.follow_input(opened),
+            Some(opened) => lock(state()).error = format!("INPUT: {} channels (1 … {MAXIMUM_CHANNELS})", opened.channels()),
             None => lock(state()).error = format!("INPUT: {} not found", self.source),
         }
     }
@@ -146,26 +146,26 @@ impl Worker {
         self.reader = Some(opened);
     }
 
-    /// Gives how many new frames the input has, at most MAX_BLOCK (None: no input). A reader that is too far behind skips.
+    /// Gives how many new frames the input has, at most MAXIMUM_BLOCK (None: no input). A reader that is too far behind skips.
     fn new_frames(&mut self) -> Option<usize> {
         let open_reader = self.reader.as_ref()?;
         let Some(head) = open_reader.head() else {
             self.reader = None;
             return None;
         };
-        let ring_length = open_reader.len().max(1);
+        let ring_length = open_reader.ring_length().max(1);
         let available = (head + ring_length - self.cursor) % ring_length;
-        if available > MAX_BLOCK {
-            self.cursor = (head + ring_length - MAX_BLOCK) % ring_length;
+        if available > MAXIMUM_BLOCK {
+            self.cursor = (head + ring_length - MAXIMUM_BLOCK) % ring_length;
         }
-        Some(available.min(MAX_BLOCK))
+        Some(available.min(MAXIMUM_BLOCK))
     }
 
     /// Gives the frames of this pass (input or silence, line_clock.rs) and if the line is still behind after them.
     fn take_frames(&mut self, pass: &Pass, channel_count: usize) -> (Vec<Vec<f32>>, bool) {
         match (pass, &self.reader) {
             (Pass::Input { skip, frame_count }, Some(open_reader)) => {
-                let ring_length = open_reader.len().max(1);
+                let ring_length = open_reader.ring_length().max(1);
                 let from = (self.cursor + skip) % ring_length;
                 self.cursor = (from + frame_count) % ring_length;
                 let mut channels = open_reader.read(from, *frame_count);
