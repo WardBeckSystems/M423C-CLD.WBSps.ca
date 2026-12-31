@@ -22,16 +22,21 @@ static WORKING: Mutex<()> = Mutex::new(());
 ///
 /// Why: a new source needs a new reader; the start and an idle POST need a worker.
 pub(crate) fn run() {
-    let old = lock(state()).stop.take();
-    if let Some(stop_flag) = old {
-        stop_flag.store(true, Ordering::Release);
-    }
-    let stop = Arc::new(AtomicBool::new(false));
-    lock(state()).stop = Some(stop.clone());
+    let stop = take_over();
     std::thread::Builder::new().name("cld".into()).spawn(move || {
         let _one = lock(&WORKING);
         worker(&stop);
     }).ok();
+}
+
+/// Stops the worker that runs and gives the stop flag of the next one. Why: in one step, so that two requests at the
+/// same moment do not lose a flag: the worker of a lost flag would never stop.
+fn take_over() -> Arc<AtomicBool> {
+    let stop = Arc::new(AtomicBool::new(false));
+    if let Some(old) = lock(state()).stop.replace(stop.clone()) {
+        old.store(true, Ordering::Release);
+    }
+    stop
 }
 
 /// Makes the four outputs at this width and rate (silence until something is written). A new width or rate empties

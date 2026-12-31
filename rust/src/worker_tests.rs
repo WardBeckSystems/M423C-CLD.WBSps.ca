@@ -98,3 +98,14 @@ fn the_passes_write_the_line_and_play_it_fifteen_minutes_later() {
     wbs_mxl::unregister_flow(&source.flow_id);
     source.close();
 }
+
+/// Two requests at the same moment stop each worker but the last.
+#[test]
+fn requests_at_the_same_moment_leave_one_worker() {
+    let _one = lock(&TEST_STATE);
+    let flags: Vec<Arc<std::sync::atomic::AtomicBool>> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..8).map(|_| scope.spawn(|| (0..500).map(|_| super::take_over()).collect::<Vec<_>>())).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    assert_eq!(flags.iter().filter(|flag| !flag.load(Ordering::Acquire)).count(), 1);
+}
