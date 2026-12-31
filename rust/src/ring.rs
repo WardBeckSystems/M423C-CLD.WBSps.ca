@@ -1,9 +1,9 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
 //! The delay line of the CLD (Crazy Long Delay): a ring on disk (cld.ring next to the log), 16-bit interleaved frames, with positional
-//! reads and writes, and the block that each output plays from it.
+//! reads and writes.
 //!
 //! Why a separate file: the file format and the wrap are one job, and the tests check it with a short line alone.
-//! Used by: worker.rs (the line), api.rs (its path and size).
+//! Used by: line.rs (its disk thread), api.rs (its path and size).
 
 use crate::TAP_DELAYS_MINUTES;
 use std::fs::File;
@@ -25,9 +25,9 @@ pub(crate) fn ring_frames(rate: u32) -> u64 {
 ///
 /// Why: two hours of audio do not fit in memory.
 pub(crate) struct Ring {
-    file: Option<File>,
-    pub(crate) frames: u64,
-    pub(crate) channel_count: usize,
+    file: File,
+    frames: u64,
+    channel_count: usize,
 }
 
 impl Ring {
@@ -40,48 +40,39 @@ impl Ring {
         }
         let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).open(&path).map_err(|error| format!("{}: {error}", path.display()))?;
         file.set_len(frames * channel_count as u64 * 2).map_err(|error| format!("{}: {error}", path.display()))?;
-        Ok(Ring { file: Some(file), frames, channel_count })
+        Ok(Ring { file, frames, channel_count })
     }
     /// Gives the byte offset of line frame `frame`, after the wrap.
     fn at(&self, frame: u64) -> u64 {
         (frame % self.frames) * self.channel_count as u64 * 2
     }
-    /// Writes n frames (planar) at line frame `from`, split at the wrap.
-    pub(crate) fn write(&self, from: u64, data: &[Vec<f32>], frame_count: usize) -> std::io::Result<()> {
-        let Some(file) = &self.file else { return Ok(()) };
-        let mut bytes = vec![0u8; frame_count * self.channel_count * 2];
-        for frame_index in 0..frame_count {
-            for channel_index in 0..self.channel_count {
-                let sample = data.get(channel_index).and_then(|channel| channel.get(frame_index)).copied().unwrap_or(0.0);
-                let quantised = (sample.clamp(-1.0, 1.0) * 32767.0).round() as i16;
-                bytes[(frame_index * self.channel_count + channel_index) * 2..][..2].copy_from_slice(&quantised.to_le_bytes());
-            }
-        }
-        let first = ((self.frames - from % self.frames) as usize).min(frame_count);
-        write_at(file, &bytes[..first * self.channel_count * 2], self.at(from))?;
-        if first < frame_count {
-            write_at(file, &bytes[first * self.channel_count * 2..], 0)?;
-        }
-        Ok(())
+    /// Gives how many of `bytes` bytes at line frame `from` come before the wrap.
+    fn before_the_wrap(&self, from: u64, bytes: usize) -> usize {
+        ((self.frames - from % self.frames).saturating_mul(self.channel_count as u64 * 2)).min(bytes as u64) as usize
     }
-    /// Reads n frames (planar, f64) from line frame `from`, split at the wrap.
-    fn read(&self, from: u64, frame_count: usize) -> std::io::Result<Vec<Vec<f64>>> {
-        let mut out = vec![vec![0.0f64; frame_count]; self.channel_count];
-        let Some(file) = &self.file else { return Ok(out) };
-        let mut bytes = vec![0u8; frame_count * self.channel_count * 2];
-        let first = ((self.frames - from % self.frames) as usize).min(frame_count);
-        read_at(file, &mut bytes[..first * self.channel_count * 2], self.at(from))?;
-        if first < frame_count {
-            read_at(file, &mut bytes[first * self.channel_count * 2..], 0)?;
-        }
-        for frame_index in 0..frame_count {
-            for (channel_index, channel) in out.iter_mut().enumerate() {
-                let offset = (frame_index * self.channel_count + channel_index) * 2;
-                channel[frame_index] = i16::from_le_bytes([bytes[offset], bytes[offset + 1]]) as f64 / 32767.0;
-            }
-        }
-        Ok(out)
+    /// Writes interleaved frames at line frame `from`, split at the wrap.
+    pub(crate) fn write_bytes(&self, from: u64, bytes: &[u8]) -> std::io::Result<()> {
+        let (first, rest) = bytes.split_at(self.before_the_wrap(from, bytes.len()));
+        write_at(&self.file, first, self.at(from))?;
+        if rest.is_empty() { Ok(()) } else { write_at(&self.file, rest, 0) }
     }
+    /// Reads `frame_count` interleaved frames from line frame `from` into `bytes`, split at the wrap.
+    pub(crate) fn read_bytes(&self, from: u64, frame_count: usize, bytes: &mut Vec<u8>) -> std::io::Result<()> {
+        bytes.clear();
+        bytes.resize(frame_count * self.channel_count * 2, 0);
+        let (first, rest) = bytes.split_at_mut(self.before_the_wrap(from, frame_count * self.channel_count * 2));
+        read_at(&self.file, first, self.at(from))?;
+        if rest.is_empty() { Ok(()) } else { read_at(&self.file, rest, 0) }
+    }
+}
+
+/// Gives a sample as it is in the line: 16 bits.
+pub(crate) fn sample_of(value: f32) -> [u8; 2] {
+    ((value.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes()
+}
+/// Gives the value of a sample of the line.
+pub(crate) fn value_of(sample: [u8; 2]) -> f64 {
+    i16::from_le_bytes(sample) as f64 / 32767.0
 }
 
 /// Writes all of `buf` at offset `off` (Unix). Why: the worker writes the line without a seek.
@@ -118,45 +109,26 @@ fn read_at(file: &File, mut bytes: &mut [u8], mut offset: u64) -> std::io::Resul
     Ok(())
 }
 
-/// Gives what an output plays for the n frames after line frame `w` (written up to now): the input `delay` frames
-/// ago where it was written, silence before.
-///
-/// Why: an output must be silent until its delay has gone by after ENABLE.
-pub(crate) fn tap_block(ring: &Ring, write_head: u64, frame_count: usize, delay: u64) -> std::io::Result<Vec<Vec<f64>>> {
-    let channel_count = ring.channel_count;
-    if write_head + frame_count as u64 <= delay {
-        return Ok(vec![vec![0.0; frame_count]; channel_count]);
-    }
-    // The first frame of this block with a delayed frame: (delay - w) frames in, while the line fills.
-    let skip = delay.saturating_sub(write_head) as usize;
-    let from = write_head + skip as u64 - delay;
-    let got = ring.read(from, frame_count - skip)?;
-    Ok(got.into_iter().map(|channel| { let mut padded = vec![0.0; skip]; padded.extend(channel); padded }).collect())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::out_flow_id;
 
+    /// Why: the end of the file is in the middle of a block.
     #[test]
-    fn a_tap_plays_what_was_written_its_delay_ago() {
+    fn a_block_goes_over_the_wrap_and_comes_back() {
         let path = std::env::temp_dir().join(format!("cld-test-{}.ring", std::process::id()));
         let file = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(&path).unwrap();
-        // A short line: 10 frames, 1 channel, delay 4.
+        // A short line: 10 frames, 1 channel.
         file.set_len(10 * 2).unwrap();
-        let ring = Ring { file: Some(file), frames: 10, channel_count: 1 };
-        let mut write_head = 0u64;
-        let mut heard = Vec::new();
-        for block_index in 0..6 {
-            let data = vec![(0..3).map(|sample_index| ((block_index * 3 + sample_index + 1) as f32) / 100.0).collect::<Vec<_>>()];
-            let out = tap_block(&ring, write_head, 3, 4).unwrap();
-            ring.write(write_head, &data, 3).unwrap();
-            write_head += 3;
-            heard.extend(out[0].iter().map(|sample| (sample * 100.0).round() as i32));
-        }
-        // Silence for the first 4 frames, then 1, 2, 3 … (each 4 frames late), across the wrap.
-        assert_eq!(heard, vec![0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+        let ring = Ring { file, frames: 10, channel_count: 1 };
+        let block: Vec<u8> = (1..=6).flat_map(|number| sample_of(number as f32 / 100.0)).collect();
+        ring.write_bytes(27, &block).unwrap();
+        let mut bytes = Vec::new();
+        ring.read_bytes(27, 6, &mut bytes).unwrap();
+        assert_eq!(bytes, block);
+        ring.read_bytes(30, 3, &mut bytes).unwrap();
+        assert_eq!(bytes, block[6..], "the frames after the wrap are at the start of the file");
         let _ = std::fs::remove_file(&path);
     }
 
