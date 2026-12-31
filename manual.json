@@ -1,0 +1,86 @@
+{
+  "modules": [
+    {
+      "model": "M423C",
+      "name": "Crazy Long Delay",
+      "purpose": "The M423C plays a programme again 15, 30, 60 and 120 minutes later. Use it for a repeat in another time zone, or for a late channel.",
+      "works": "The Audio Tap records the input to the disk and plays it back from there. Four new flows come out: wbs-cld-15, wbs-cld-30, wbs-cld-60 and wbs-cld-120. Each has as many channels as the input. An output stays silent until its time has gone by.",
+      "controls": [
+        {
+          "name": "INPUT",
+          "does": "Shows the source. Click it to pick a flow, or NO INPUT. The name is green while the module gets sound data.",
+          "match": [
+            ".cld-src"
+          ]
+        },
+        {
+          "name": "ENABLE",
+          "does": "Starts the delay. Push it again to stop: the outputs go silent and the recording is empty. It starts off.",
+          "match": [
+            ".cld-enable"
+          ]
+        },
+        {
+          "name": "FILL",
+          "does": "Shows how much of the 120 minutes the module holds. The marks are at 15, 30, 60 and 120 minutes.",
+          "match": [
+            ".cld-fill"
+          ]
+        },
+        {
+          "name": "OUTPUTS",
+          "does": "Four lines, one for each output. A line shows the time that is left, in red. When the output plays, its lamp lights and the line is green.",
+          "match": [
+            ".cld-row"
+          ]
+        }
+      ],
+      "tasks": [
+        {
+          "title": "start a repeat one hour later",
+          "steps": [
+            "Click INPUT and pick the programme.",
+            "Push ENABLE one hour before the repeat.",
+            "Look that the line of 60 MIN counts down.",
+            "Pick the flow wbs-cld-60 at the transmitter of the repeat."
+          ],
+          "result": "The line turns green after one hour, and the repeat plays."
+        },
+        {
+          "title": "read how long the module still needs",
+          "steps": [
+            "Look at the OUTPUTS.",
+            "Read the time in the red line of the output that you need.",
+            "Rest the pointer on the line for the name of its flow."
+          ],
+          "result": "You know when the output starts."
+        }
+      ],
+      "faults": [
+        {
+          "sign": "An output is silent and its line is red.",
+          "cause": "The module does not hold enough sound yet.",
+          "remedy": "Wait until the time in the line has gone by."
+        },
+        {
+          "sign": "All outputs are silent after a restart of the Tap.",
+          "cause": "The Tap does not keep the recording after a restart.",
+          "remedy": "Leave ENABLE on, and wait until each output has its time again."
+        },
+        {
+          "sign": "All outputs went silent at once.",
+          "cause": "Somebody pushed ENABLE, and the recording is empty.",
+          "remedy": "Push ENABLE again. The delay starts from the beginning."
+        },
+        {
+          "sign": "INPUT shows NO TAP.",
+          "cause": "The Audio Tap does not run on this computer.",
+          "remedy": "Start the Ward-Beck Audio Tap."
+        }
+      ],
+      "notes": [
+        "The recording needs disk space: 1.4 GB for a stereo flow at 48 kHz."
+      ]
+    }
+  ]
+}

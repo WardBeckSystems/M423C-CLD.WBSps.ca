@@ -57,6 +57,61 @@ One input, four outputs: the input **15, 30, 60 and 120 minutes** late, with an 
 - The user asked for it (user, 2026-12-11: "a new module called a CLD … the Crazy long delay. This device takes in 1
   signal and has 4 outputs 15 30 60 and 120 minutes delay outputs", "with an enable").
 
+## Manual
+
+<!-- made:manual -->
+The same manual is in the console: put the pointer on the module and press **?**.
+
+### M423C Crazy Long Delay
+
+#### What it is for
+
+The M423C plays a programme again 15, 30, 60 and 120 minutes later. Use it for a repeat in another time zone, or for a late channel.
+
+#### How it works
+
+The Audio Tap records the input to the disk and plays it back from there. Four new flows come out: wbs-cld-15, wbs-cld-30, wbs-cld-60 and wbs-cld-120. Each has as many channels as the input. An output stays silent until its time has gone by.
+
+#### On the face
+
+| No. | Control | What it does |
+|---|---|---|
+| 1 | **INPUT** | Shows the source. Click it to pick a flow, or NO INPUT. The name is green while the module gets sound data. |
+| 2 | **ENABLE** | Starts the delay. Push it again to stop: the outputs go silent and the recording is empty. It starts off. |
+| 3 | **FILL** | Shows how much of the 120 minutes the module holds. The marks are at 15, 30, 60 and 120 minutes. |
+| 4 | **OUTPUTS** | Four lines, one for each output. A line shows the time that is left, in red. When the output plays, its lamp lights and the line is green. |
+
+#### How to start a repeat one hour later
+
+1. Click INPUT and pick the programme.
+2. Push ENABLE one hour before the repeat.
+3. Look that the line of 60 MIN counts down.
+4. Pick the flow wbs-cld-60 at the transmitter of the repeat.
+
+**Result:** The line turns green after one hour, and the repeat plays.
+
+#### How to read how long the module still needs
+
+1. Look at the OUTPUTS.
+2. Read the time in the red line of the output that you need.
+3. Rest the pointer on the line for the name of its flow.
+
+**Result:** You know when the output starts.
+
+#### If something is wrong
+
+| What you see or hear | Why | What to do |
+|---|---|---|
+| An output is silent and its line is red. | The module does not hold enough sound yet. | Wait until the time in the line has gone by. |
+| All outputs are silent after a restart of the Tap. | The Tap does not keep the recording after a restart. | Leave ENABLE on, and wait until each output has its time again. |
+| All outputs went silent at once. | Somebody pushed ENABLE, and the recording is empty. | Push ENABLE again. The delay starts from the beginning. |
+| INPUT shows NO TAP. | The Audio Tap does not run on this computer. | Start the Ward-Beck Audio Tap. |
+
+#### Good to know
+
+- The recording needs disk space: 1.4 GB for a stereo flow at 48 kHz.
+<!-- /made:manual -->
+
 ## Front
 
 <!-- made:front -->
