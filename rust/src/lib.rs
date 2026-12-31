@@ -23,15 +23,18 @@
 //! POST /api/cld `{enable?, src?}`  ENABLE, and the source (an MXL flow id, "" for none). Kept in cld.json beside the log.
 //! ```
 //!
-//! Files: this file holds the state and the flow ids. ring.rs is the delay line on disk. line_clock.rs is its
-//! clock. worker.rs is the audio thread. api.rs answers /api/cld. types.rs and body.rs are the typed reply and POST body (their JSON (JavaScript Object Notation) Schemas in
-//! schema/ give the XTM face its types, XTM.WBSps.ca#22). store.rs keeps cld.json. plugin.rs plugs it all into the
-//! Tap.
+//! Files: this file holds the state and the flow ids. ring.rs is the delay line on disk, and line.rs its disk thread.
+//! line_clock.rs is its clock. worker.rs is the audio thread, and clerk.rs its work with flows, on another thread.
+//! api.rs answers /api/cld. types.rs and body.rs are the typed reply and POST body (their JSON (JavaScript Object
+//! Notation) Schemas in schema/ give the XTM face its types, XTM.WBSps.ca#22). store.rs keeps cld.json. plugin.rs plugs
+//! it all into the Tap.
 
 mod api;
 #[cfg(test)]
 mod api_tests;
 pub mod body;
+mod clerk;
+mod line;
 mod line_clock;
 mod plugin;
 mod ring;

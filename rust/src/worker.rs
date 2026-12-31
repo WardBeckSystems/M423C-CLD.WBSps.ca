@@ -1,19 +1,24 @@
 // Copyright (c) 2016 Tony Kuzub, contributor and maintainer (i@like.audio). Licensed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0). Ward-Beck Systems is a trademark (Ward-Beck.com - Ward-Beck.ca).
-//! The audio worker of the CLD (Crazy Long Delay): one thread reads the input, writes it into the delay line while ENABLE is on, and
+//! The audio worker of the CLD (Crazy Long Delay): one thread reads the input, puts it into the delay line while ENABLE is on, and
 //! writes the four outputs.
 //!
 //! Why a separate file: the audio thread is one job, apart from the API (Application Programming Interface), the line format and the saved state. Used
-//! by: lib.rs (`start`), api.rs (`run` after a new source).
+//! by: lib.rs (`start`), api.rs (`run` after a new source). The disk thread (line.rs) reads and writes the line, the
+//! opener thread (wbs_rackio opener.rs, clerk.rs) opens the input and makes the outputs, and each buffer stays from pass to
+//! pass, so that a pass opens no file, waits for no disk and allocates nothing
+//! (WardBeckSystems/WBSps.ca-Site-building-tools#64; allocation_tests.rs is the proof).
 
+use crate::clerk::CldClerk;
+use crate::line::{longest_gap, Format, Line};
 use crate::line_clock::{LineClock, Pass};
-use crate::ring::{ring_frames, tap_block, Ring};
-use crate::{out_flow_id, out_label, state, TAP_DELAYS_MINUTES};
+use crate::{state, Cld};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use wbs_mxl::{engine, media_now, MxlFlow};
+use wbs_mxl::media_now;
 use wbs_rackio::block_loop::BlockWorker;
-use wbs_rackio::{lock, peaks_at_rate, Reader, MAXIMUM_BLOCK, MAXIMUM_CHANNELS, RING_SECONDS};
+use wbs_rackio::opener::Opener;
+use wbs_rackio::{hold_peak, lock, peaks_at_rate, real_time, Buffers, HeldReader, MAXIMUM_CHANNELS};
 
 /// The worker that runs holds this. Why: the worker of a new source goes on in the same line, where the old one stopped.
 static WORKING: Mutex<()> = Mutex::new(());
@@ -39,80 +44,44 @@ fn take_over() -> Arc<AtomicBool> {
     stop
 }
 
-/// Makes the four outputs at this width and rate (silence until something is written). A new width or rate empties
-/// the line.
-///
-/// Why: the outputs are as wide as the input.
-fn open_outputs(channel_count: usize, rate: u32) {
-    {
-        let current = lock(state());
-        if current.outputs.len() == 4 && current.channels == channel_count && current.rate == rate {
-            return;
-        }
-    }
-    let old = std::mem::take(&mut lock(state()).outputs);
-    for flow in old {
-        wbs_mxl::unregister_flow(&flow.flow_id);
-        flow.close();
-    }
-    let mxl_engine = engine();
-    let outputs: Vec<Arc<MxlFlow>> = TAP_DELAYS_MINUTES
-        .iter()
-        .map(|&minutes| {
-            let flow = Arc::new(MxlFlow::new(&mxl_engine.shared_memory_base_folder(), &mxl_engine.domain_id(), &out_flow_id(minutes), &out_label(minutes), rate, channel_count, rate as usize * RING_SECONDS, 256, "rack"));
-            wbs_mxl::register_flow(flow.clone());
-            flow
-        })
-        .collect();
-    wbs_log::information("cld", &format!("writing wbs-cld-15 … -120 ({channel_count} ch, {rate} Hz)"));
-    let mut current = lock(state());
-    current.outputs = outputs;
-    // A new width or rate: the line starts empty.
-    if current.channels != channel_count || current.rate != rate {
-        current.written = 0;
-    }
-    if current.rate != rate {
-        current.clock = LineClock::default();
-    }
-    current.channels = channel_count;
-    current.rate = rate;
-    current.out_peak = Default::default();
-}
+/// The time that a new worker waits for the disk at the most, before its first pass.
+const WAIT_FOR_THE_DISK: Duration = Duration::from_secs(1);
+/// The wait of a pass while the disk is too far behind to take a block.
+const WAIT_FOR_ROOM: Duration = Duration::from_millis(1);
 
 /// One block of the input (or of silence), and where the line is for it.
 struct Block {
-    /// The frames that go into the line, one vector for each channel. Empty: nothing is due.
-    audio: Vec<Vec<f32>>,
+    /// The frames that go into the line. 0: nothing is due.
     frame_count: usize,
     channel_count: usize,
     rate: u32,
     /// ENABLE, as it was when the block was taken.
     enable: bool,
-    /// The line frame where this block goes.
+    /// The write head of the line in the state, as it was when the block was taken.
+    written: u64,
+    /// The line frame where this block goes (0: the line starts empty after a long gap).
     write_head: u64,
     /// The line catches up with the clock: these frames are not for the outputs.
     more: bool,
-    outputs: Vec<Arc<MxlFlow>>,
+    /// The clock of the line after this block.
+    clock: LineClock,
 }
-
-/// What the four outputs play for one block: for each tap, one vector for each channel.
-type Played = Vec<Vec<Vec<f64>>>;
 
 /// What the worker keeps from one pass to the next.
 ///
 /// Why: `pass` (wbs_rackio `BlockWorker`) does one block and comes back, so a test can drive the line one pass at a time.
 struct Worker {
-    source: String,
-    /// The delay line on disk, open while ENABLE is on.
-    ring: Option<Ring>,
-    reader: Option<Reader>,
-    /// The read position in the ring of the input.
-    cursor: usize,
-    /// The last try to open the input. Why no `block_loop::Every`: the reopen of an input that stands still also asks how
-    /// long ago the last try was, and does not start a new period.
-    tries: Instant,
+    /// The delay line. Its file is open while ENABLE is on.
+    line: Line,
+    reader: Option<HeldReader>,
+    /// The thread that opens and closes the input, and makes the outputs.
+    opener: Opener,
     /// The media clock (samples at this rate) and the monotonic clock at the same moment. A test gives its own.
     time: fn(u32) -> (u64, Instant),
+    /// The frames that go into the line, one vector for each channel.
+    audio: Buffers<f32>,
+    /// What the four outputs play.
+    played: [Buffers<f64>; 4],
 }
 
 /// Gives the media clock and the monotonic clock now.
@@ -120,200 +89,153 @@ fn time_now(rate: u32) -> (u64, Instant) {
     (media_now(rate), Instant::now())
 }
 
+/// Gives the file of the line that the state asks for: none while ENABLE is off, or before the first outputs are there.
+fn wanted_line(current: &Cld) -> Option<Format> {
+    (current.enable && current.channels > 0).then_some((current.channels, current.rate))
+}
+
 impl Worker {
     /// Makes the worker of the source that is set now, with no input open yet.
-    fn new() -> Worker {
-        Worker { source: lock(state()).source.clone(), ring: None, reader: None, cursor: 0, tries: Instant::now() - Duration::from_secs(10), time: time_now }
-    }
-
-    /// Opens the input (again), at most once a second.
-    fn open_input(&mut self) {
-        if self.source.is_empty() || self.reader.is_some() || self.tries.elapsed() < Duration::from_secs(1) {
-            return;
-        }
-        self.tries = Instant::now();
-        match Reader::open(&self.source) {
-            Some(opened) if (1..=MAXIMUM_CHANNELS).contains(&opened.channels()) => self.follow_input(opened),
-            Some(opened) => lock(state()).error = format!("INPUT: {} channels (1 … {MAXIMUM_CHANNELS})", opened.channels()),
-            None => lock(state()).error = format!("INPUT: {} not found", self.source),
-        }
-    }
-
-    /// Takes the input that was just opened, from its head: the outputs get its width and rate.
-    fn follow_input(&mut self, opened: Reader) {
-        self.cursor = opened.head().unwrap_or(0);
+    fn new(time: fn(u32) -> (u64, Instant), line: Line, mut opener: Opener) -> Worker {
         let mut current = lock(state());
-        current.source_label = opened.label();
-        current.error.clear();
-        drop(current);
-        open_outputs(opened.channels(), opened.rate());
-        self.ring = None;
-        self.reader = Some(opened);
-    }
-
-    /// Gives how many new frames the input has, at most MAXIMUM_BLOCK (None: no input). A reader that is too far behind skips.
-    fn new_frames(&mut self) -> Option<usize> {
-        let open_reader = self.reader.as_ref()?;
-        let Some(head) = open_reader.head() else {
-            self.reader = None;
-            return None;
-        };
-        let ring_length = open_reader.ring_length().max(1);
-        let available = (head + ring_length - self.cursor) % ring_length;
-        if available > MAXIMUM_BLOCK {
-            self.cursor = (head + ring_length - MAXIMUM_BLOCK) % ring_length;
+        opener.want(0, &current.source, time(48_000).1);
+        opener.ask(); // the outputs are there also with no input
+        // Room for the widest flow, so that the audio thread never makes the lists longer.
+        let current = &mut *current;
+        for peaks in current.out_peak.iter_mut().chain([&mut current.in_peak]) {
+            peaks.reserve(MAXIMUM_CHANNELS.saturating_sub(peaks.len()));
         }
-        Some(available.min(MAXIMUM_BLOCK))
+        let mut worker = Worker { line, reader: None, opener, time, audio: Buffers::new(MAXIMUM_CHANNELS), played: std::array::from_fn(|_| Buffers::new(MAXIMUM_CHANNELS)) };
+        worker.line.want(wanted_line(current), current.written);
+        worker
     }
 
-    /// Gives the frames of this pass (input or silence, line_clock.rs) and if the line is still behind after them.
-    fn take_frames(&mut self, pass: &Pass, channel_count: usize) -> (Vec<Vec<f32>>, bool) {
-        match (pass, &self.reader) {
-            (Pass::Input { skip, frame_count }, Some(open_reader)) => {
-                let ring_length = open_reader.ring_length().max(1);
-                let from = (self.cursor + skip) % ring_length;
-                self.cursor = (from + frame_count) % ring_length;
-                let mut channels = open_reader.read(from, *frame_count);
-                channels.resize(channel_count, Vec::new()); // A flow that closed under the read gives no channels: silence.
-                channels.iter_mut().for_each(|channel| channel.resize(*frame_count, 0.0));
-                (channels, false)
+    /// Reads the frames of this pass (input or silence, line_clock.rs) into the block of the worker. Gives how many, and if
+    /// the line is still behind after them.
+    fn take_frames(&mut self, pass: &Pass, channel_count: usize) -> (usize, bool) {
+        match (pass, &mut self.reader) {
+            (Pass::Input { skip, frame_count }, Some(reader)) => {
+                let audio = self.audio.silent(channel_count, *frame_count);
+                if !reader.is_let_go() {
+                    // A flow that is narrower leaves silence in the other channels.
+                    let read = reader.read(skip + frame_count, skip + frame_count);
+                    audio.iter_mut().zip(read).for_each(|(channel, samples)| channel.copy_from_slice(&samples[*skip..]));
+                }
+                (*frame_count, false)
             }
-            (Pass::Silence { frame_count, more }, _) => (vec![vec![0.0f32; *frame_count]; channel_count], *more),
-            _ => (Vec::new(), false),
+            (Pass::Silence { frame_count, more }, _) => {
+                self.audio.silent(channel_count, *frame_count);
+                (*frame_count, *more)
+            }
+            _ => (0, false),
         }
     }
 
-    /// Looks at the input and the clock, and takes the block that is due. It moves the clock of the line past it.
+    /// Looks at the input and the clock, and takes the block that is due.
     fn next_block(&mut self) -> Block {
         // The new frames of the input (None: no input), then the time, then what is due.
-        let available = self.new_frames();
-        let (enable, channel_count, rate, write_head, outputs, mut clock) = { let current = lock(state()); (current.enable, current.channels.max(1), current.rate.max(1), current.written, current.outputs.clone(), current.clock.clone()) };
+        let available = self.reader.as_mut().and_then(HeldReader::available);
+        let (enable, channel_count, rate, written, mut clock) = { let current = lock(state()); (current.enable, current.channels.max(1), current.rate.max(1), current.written, current.clock.clone()) };
         let (now, at) = (self.time)(rate);
         clock.look(now, at, rate);
         // After a gap longer than the line (the Tap slept), nothing in it is of use: it starts empty.
-        let lost = clock.behind(now) > ring_frames(rate);
+        let lost = clock.behind(now) > longest_gap(rate);
         if lost {
             clock.jump(now);
         }
         let pass = clock.pass(now, available, rate);
-        let (audio, more) = self.take_frames(&pass, channel_count);
+        let (frame_count, more) = self.take_frames(&pass, channel_count);
         clock.done(&pass);
-        // An input that stands still is opened again each second. Why: a flow that was made again has a new ring.
-        if matches!(pass, Pass::Silence { .. }) && available == Some(0) && self.tries.elapsed() >= Duration::from_secs(1) {
-            self.reader = None;
-        }
-        let frame_count = audio.first().map_or(0, Vec::len);
-        let mut current = lock(state());
-        current.clock = clock;
-        if lost {
-            current.written = 0;
-        }
-        Block { audio, frame_count, channel_count, rate, enable, write_head: if lost { 0 } else { write_head }, more, outputs }
+        Block { frame_count, channel_count, rate, enable, written, write_head: if lost { 0 } else { written }, more, clock }
     }
 
-    /// Opens the delay line, when it is closed or has another width or rate.
-    fn open_line(&mut self, channel_count: usize, rate: u32) {
-        if self.ring.as_ref().is_some_and(|existing| existing.channel_count == channel_count && existing.frames == ring_frames(rate)) {
+    /// Runs the block through the delay line while ENABLE is on and the file is open. The outputs are silent else. Gives
+    /// the write head of the line after it.
+    fn run_line(&mut self, block: &Block) -> u64 {
+        let mut played = self.played.iter_mut();
+        let outputs: [&mut [Vec<f64>]; 4] = std::array::from_fn(|_| played.next().map_or(&mut [][..], |buffers| buffers.silent(block.channel_count, block.frame_count)));
+        let format = Some((block.channel_count, block.rate));
+        self.line.want(format.filter(|_| block.enable), block.write_head);
+        if !block.enable || !self.line.is_open() {
+            return block.write_head;
+        }
+        // Read the four taps before this block is written over the oldest frames (not while the line catches up).
+        if block.more { self.line.skip(block.rate) } else { self.line.read_taps(block.rate, outputs) }
+        self.line.write(self.audio.first(block.channel_count), block.frame_count);
+        block.write_head + block.frame_count as u64
+    }
+
+    /// Moves the line and its clock in the state, holds the peaks and writes the outputs, under one lock: the opener thread
+    /// takes the outputs out under it before it closes them (clerk.rs).
+    fn write_outputs(&self, block: &Block, write_head: u64) {
+        let mut current = lock(state());
+        let current = &mut *current;
+        if (current.channels.max(1), current.rate.max(1)) != (block.channel_count, block.rate) {
+            return; // The input came with another width or rate in this pass: the line starts empty.
+        }
+        current.clock = block.clock.clone();
+        // (ENABLE came off or on in this pass: the line starts empty, so keep its 0)
+        if current.written == block.written {
+            current.written = write_head;
+        }
+        if block.frame_count == 0 || block.more {
             return;
         }
-        match Ring::open(channel_count, rate) {
-            Ok(opened) => self.ring = Some(opened),
-            Err(error) => {
-                lock(state()).error = format!("the delay line: {error}");
-                self.ring = None;
+        peaks_at_rate(self.audio.first(block.channel_count), &mut current.in_peak, block.rate);
+        for (tap_audio, peaks) in self.played.iter().zip(&mut current.out_peak) {
+            peaks.resize(block.channel_count, 0.0);
+            for (held_peak, channel) in peaks.iter_mut().zip(tap_audio.first(block.channel_count)) {
+                hold_peak(held_peak, channel.iter().map(|sample| *sample as f32), block.frame_count, block.rate);
             }
         }
-    }
-
-    /// Runs the block through the delay line while ENABLE is on. Gives what the four outputs play (silence when off).
-    fn run_line(&mut self, block: &Block) -> Played {
-        let mut played: Played = vec![vec![vec![0.0; block.frame_count]; block.channel_count]; 4];
-        if !block.enable {
-            self.ring = None; // Off: the file is closed (it stays on disk, sparse).
-            return played;
+        for (flow, tap_audio) in current.outputs.iter().zip(&self.played) {
+            wbs_mxl::write_planar(flow, tap_audio.first(block.channel_count));
         }
-        self.open_line(block.channel_count, block.rate);
-        if let Some(line) = &self.ring {
-            // Read the four taps before this block is written over the oldest frames (not while the line catches up).
-            if !block.more {
-                read_taps(line, block, &mut played);
-            }
-            write_line(line, block);
-        }
-        played
-    }
-}
-
-/// Reads what each output plays for this block from the delay line.
-fn read_taps(line: &Ring, block: &Block, played: &mut Played) {
-    for (tap_index, &minutes) in TAP_DELAYS_MINUTES.iter().enumerate() {
-        match tap_block(line, block.write_head, block.frame_count, minutes as u64 * 60 * block.rate as u64) {
-            Ok(delayed) => played[tap_index] = delayed,
-            Err(error) => lock(state()).error = format!("the delay line: {error}"),
-        }
-    }
-}
-
-/// Writes the block into the delay line and moves the write head.
-fn write_line(line: &Ring, block: &Block) {
-    if let Err(error) = line.write(block.write_head, &block.audio, block.frame_count) {
-        lock(state()).error = format!("the delay line: {error}");
-    }
-    // (ENABLE came off or on in this pass: the line starts empty, so keep its 0)
-    let mut current = lock(state());
-    if current.written == block.write_head {
-        current.written = block.write_head + block.frame_count as u64;
-    }
-}
-
-/// Holds the peaks of the input and of each output, and writes the outputs.
-fn write_outputs(block: &Block, played: &Played) {
-    {
-        let mut current = lock(state());
-        peaks_at_rate(&block.audio, &mut current.in_peak, block.rate);
-        for (tap_index, tap_audio) in played.iter().enumerate() {
-            let samples: Vec<Vec<f32>> = tap_audio.iter().map(|channel| channel.iter().map(|sample| *sample as f32).collect()).collect();
-            peaks_at_rate(&samples, &mut current.out_peak[tap_index], block.rate);
-        }
-    }
-    for (flow, tap_audio) in block.outputs.iter().zip(played.iter()) {
-        wbs_mxl::write_planar(flow, tap_audio);
     }
 }
 
 impl BlockWorker for Worker {
-    /// Opens the input when it is missing, and makes the outputs (48 kHz stereo until an input sets them).
+    /// Takes the input that was opened, from its head, and meets the disk thread.
     fn rewire(&mut self) {
-        self.open_input();
-        if lock(state()).outputs.is_empty() {
-            open_outputs(2, 48000);
+        let Worker { opener, reader, .. } = self;
+        if let Some(gone) = reader.take_if(|open_reader| open_reader.is_let_go()) {
+            opener.again(0, gone, (self.time)(48_000).1);
         }
+        opener.meet(|_, opened| reader.replace(opened));
+        let (wanted, written) = { let current = lock(state()); (wanted_line(&current), current.written) };
+        self.line.want(wanted, written);
+        self.line.meet();
     }
 
     /// Takes the block that is due, runs it through the delay line and writes the outputs. Gives the wait.
     fn mix_block(&mut self) -> Duration {
+        // The disk is seconds behind: wait for it, as a write to a full disk queue does. The line catches up after it.
+        if self.line.is_open() && !self.line.has_room() {
+            return WAIT_FOR_ROOM;
+        }
         let block = self.next_block();
-        if block.frame_count == 0 {
-            return Duration::from_millis(5);
+        let write_head = if block.frame_count > 0 { self.run_line(&block) } else { block.write_head };
+        self.write_outputs(&block, write_head);
+        match (block.frame_count, block.more) {
+            (0, _) => Duration::from_millis(5),
+            // The line catches up with the clock: the time of these frames is gone, so they are not for the outputs.
+            (_, true) => Duration::ZERO,
+            _ => Duration::from_millis(2),
         }
-        let played = self.run_line(&block);
-        // The line catches up with the clock: the time of these frames is gone, so they are not for the outputs.
-        if block.more {
-            return Duration::ZERO;
-        }
-        write_outputs(&block, &played);
-        Duration::from_millis(2)
     }
 }
 
-/// Runs the CLD until `stop`: each pass opens the input (again each second while it is missing or stands still), reads a
-/// block (or silence, line_clock.rs), reads the four taps, writes the block into the line while ENABLE is on, and writes
-/// the outputs.
+/// Runs the CLD until `stop`: each pass takes the input that was opened, reads a block (or silence, line_clock.rs), plays
+/// the four taps, puts the block into the line while ENABLE is on, and writes the outputs.
 ///
 /// Why: the line must run on even when the input is gone, with one frame for each frame of the clock. Why not
-/// `block_loop::run`: it asks real-time priority, and this thread runs at normal priority (it writes to the disk).
+/// `block_loop::run`: it asks real-time priority, and this thread runs at normal priority. It is an audio thread all the
+/// same: wbs_mxl leaves its file work to another thread. At the end the disk thread writes what is left, so that the worker
+/// of a new source goes on in the same line.
 fn worker(stop: &AtomicBool) {
-    let mut worker = Worker::new();
+    let mut worker = Worker::new(time_now, Line::start(), Opener::start("cld-open", 1, CldClerk));
+    worker.line.wait_until_ready(WAIT_FOR_THE_DISK);
+    real_time::declare_audio_thread();
     while !stop.load(Ordering::Acquire) {
         std::thread::sleep(worker.pass());
     }
@@ -323,3 +245,13 @@ fn worker(stop: &AtomicBool) {
 #[cfg(test)]
 #[path = "worker_tests.rs"]
 mod tests;
+
+/// The recorded blocks of a run.
+#[cfg(test)]
+#[path = "recording_tests.rs"]
+mod recording_tests;
+
+/// The proof that a warm pass allocates nothing and opens no file, and what comes later.
+#[cfg(test)]
+#[path = "allocation_tests.rs"]
+mod allocation_tests;
