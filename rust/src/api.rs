@@ -20,7 +20,9 @@ fn peaks_decibels(peaks: &[f32]) -> Vec<f64> {
 ///
 /// Why: the CLD face draws from this answer, and each POST answers with it.
 pub fn status() -> Value {
-    serde_json::to_value(reply(&lock(state()))).unwrap_or(Value::Null)
+    // The audio thread waits for this lock: it is held for the copy only, and the text is built after that.
+    let reply = reply(&lock(state()));
+    serde_json::to_value(reply).unwrap_or(Value::Null)
 }
 
 /// Gives the typed reply of state `g` (types.rs). Why: `status` sends it, and the tests compare it with the old JSON (JavaScript Object Notation).

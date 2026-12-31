@@ -16,9 +16,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wbs_mxl::media_now;
-use wbs_rackio::block_loop::BlockWorker;
+use wbs_rackio::block_loop::{self, BlockWorker};
 use wbs_rackio::opener::Opener;
-use wbs_rackio::{hold_peak, lock, peaks_at_rate, real_time, Buffers, HeldReader, MAXIMUM_CHANNELS};
+use wbs_rackio::{hold_peak, lock, peaks_at_rate, Buffers, HeldReader, MAXIMUM_CHANNELS};
 
 /// The worker that runs holds this. Why: the worker of a new source goes on in the same line, where the old one stopped.
 static WORKING: Mutex<()> = Mutex::new(());
@@ -228,17 +228,16 @@ impl BlockWorker for Worker {
 /// Runs the CLD until `stop`: each pass takes the input that was opened, reads a block (or silence, line_clock.rs), plays
 /// the four taps, puts the block into the line while ENABLE is on, and writes the outputs.
 ///
-/// Why: the line must run on even when the input is gone, with one frame for each frame of the clock. Why not
-/// `block_loop::run`: it asks real-time priority, and this thread runs at normal priority. It is an audio thread all the
-/// same: wbs_mxl leaves its file work to another thread. At the end the disk thread writes what is left, so that the worker
+/// Why: the line must run on even when the input is gone, with one frame for each frame of the clock. The
+/// loop is the shared one of wbs_rackio, at ordinary priority as always. At the end the disk thread writes what is left, so that the worker
 /// of a new source goes on in the same line.
 fn worker(stop: &AtomicBool) {
-    let mut worker = Worker::new(time_now, Line::start(), Opener::start("cld-open", 1, CldClerk));
-    worker.line.wait_until_ready(WAIT_FOR_THE_DISK);
-    real_time::declare_audio_thread();
-    while !stop.load(Ordering::Acquire) {
-        std::thread::sleep(worker.pass());
-    }
+    let make = || {
+        let mut worker = Worker::new(time_now, Line::start(), Opener::start("cld-open", 1, CldClerk));
+        worker.line.wait_until_ready(WAIT_FOR_THE_DISK);
+        worker
+    };
+    block_loop::run_at_ordinary_priority(make, Some(stop));
 }
 
 /// The unit tests of the worker: scripted passes, sample by sample.
