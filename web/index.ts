@@ -20,6 +20,7 @@ import { registerApiHover, type ApiTarget } from '../../src/app/api-hover';
 import { dotName } from '../../src/views/xtm/lib/dot-name';
 import { openDotMenu, dotMenuOpenFrom, closeDotMenu, type DotChoice } from '../../src/views/xtm/lib/dot-select';
 import { racks } from '../../src/audio/engine/racks';
+import { heldPick, pickWindow } from '../../src/modules/flow-options';
 import { cld } from './cld';
 import { escapeMarkup } from '../../src/core/escape-markup';
 
@@ -36,7 +37,8 @@ function moduleHtml(): string {
   const on = cld.online;
   const idle = on ? '' : ' ir-idle';
   const heard = on && !!state.src && !state.error && state.channels > 0;
-  const inName = !on ? 'NO TAP' : state.src ? (state.src_label || state.src) : 'NO INPUT';
+  // A flow that is gone stays picked: its name and GONE, never its id (src/modules/flow-options.ts, XTM (Ward-Beck XTM console) issue 444).
+  const inName = !on ? 'NO TAP' : state.src ? pickWindow(state.src, state.src_label, 8, 1).text : 'NO INPUT';
   const inTitle = !on ? 'needs the Ward-Beck Audio Tap: it holds the delay line' : state.error || (state.src ? `${state.src_label || state.src} · ${state.channels} ch · ${state.rate / 1000} kHz` : 'Pick the flow to delay');
   const fill = Math.min(1, state.filled_s / Math.max(1, state.max_s));
   const outputs = state.taps.map((tap) => {
@@ -71,6 +73,7 @@ export class CldView {
     cld.onChange(() => this.render());
     cld.watch(this.element);
     racks.watch(this.element); // The flows for INPUT.
+    racks.onChange(() => this.render()); // a flow that goes or returns: GONE, or its name again
     this.render();
     this.element.addEventListener('click', (clickEvent) => this.click(clickEvent));
     this.element.addEventListener('keydown', (keyEvent) => { if ((keyEvent.key === 'Enter' || keyEvent.key === ' ') && (keyEvent.target as HTMLElement).matches('[data-cld-src]')) this.click(keyEvent); });
@@ -95,7 +98,7 @@ export class CldView {
       const choices: DotChoice[] = [{ value: '', label: 'NO INPUT' }, ...racks.flows
         .filter((flow) => !flow.id.startsWith('wbs-cld-'))
         .map((flow) => ({ value: flow.id, label: `${flow.label || flow.id}${flow.channels ? ` (${flow.channels})` : ''}`, title: `${flow.id} · ${flow.rate / 1000} kHz` }))];
-      openDotMenu(sourceScreen, choices, cld.state.src, (flowId) => cld.set({ src: flowId }), undefined, 'M423C input');
+      openDotMenu(sourceScreen, heldPick('cld', choices, cld.state.src, cld.state.src_label), cld.state.src, (flowId) => cld.set({ src: flowId }), undefined, 'M423C input');
       return;
     }
     if (target.closest('[data-cld-enable]')) cld.set({ enable: !cld.state.enable });
